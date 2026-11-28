@@ -277,6 +277,14 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<void> _init() async {
     final settings = widget.settings ?? await ReaderSettings.load();
     final state = await BookState.load(widget.bookId);
+    // Ready for the first held word.
+    if (settings.holdToDefine) {
+      unawaited(
+        Dictionary.instance
+            .warmUp(language: _language)
+            .catchError((Object _) {}),
+      );
+    }
     for (final entry in settings.customFonts.entries) {
       try {
         final bytes = await readFont(entry.value);
@@ -1809,6 +1817,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                       color: foreground,
                       onOpen: () => _lookUp(text, 'dictionary'),
                       onSpeak: _say,
+                      book: doc.title,
                     ),
                   ),
                   Container(width: width, height: .5, color: rule),

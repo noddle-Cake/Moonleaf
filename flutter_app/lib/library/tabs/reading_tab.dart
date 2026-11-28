@@ -26,6 +26,14 @@ extension _ReadingTab on _LibraryScreenState {
     );
     return _page(
       title: 'Reading',
+      actions: [
+        IconButton(
+          key: const Key('open-words'),
+          tooltip: 'My Words',
+          icon: const Icon(CupertinoIcons.bookmark),
+          onPressed: () => openWords(context),
+        ),
+      ],
       slivers: [
         if (opened.isEmpty)
           _empty(

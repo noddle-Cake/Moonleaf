@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/epub_writer.dart';
 import '../data/novel_service.dart';
@@ -43,6 +44,45 @@ String bookFingerprint(List<int> bytes) {
   return '${bytes.length.toRadixString(36)}-${a.toRadixString(36)}${b.toRadixString(36)}';
 }
 
+/// The book open in the reader, kept until the reader is closed, so the app
+/// can reopen it if it was closed mid-read.
+const _readingKey = 'moonleaf_reading_now';
+
+/// Reopens the book that was open in the reader when the app last closed.
+Future<void> resumeReading(
+  BuildContext context,
+  LibraryStore store, {
+  DownloadManager? downloads,
+  @visibleForTesting Future<void> Function(LibraryNovel novel)? open,
+}) async {
+  // Books don't outlive the browser tab on the web.
+  if (!persistentBooks) return;
+  final String? id;
+  try {
+    id = (await SharedPreferences.getInstance()).getString(_readingKey);
+  } catch (_) {
+    return;
+  }
+  final novel = id == null ? null : store.find(id);
+  if (novel?.epub == null || !context.mounted) return;
+  if (open != null) return open(novel!);
+  await readNovel(context, store, novel!, downloads: downloads);
+}
+
+@visibleForTesting
+Future<void> setReadingNow(String? id) => _setReading(id);
+
+Future<void> _setReading(String? id) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null) {
+      await prefs.remove(_readingKey);
+    } else {
+      await prefs.setString(_readingKey, id);
+    }
+  } catch (_) {}
+}
+
 /// Opens a library book in the reader and keeps its progress in the library.
 Future<void> readNovel(
   BuildContext context,
@@ -75,6 +115,7 @@ Future<void> readNovel(
       downloading.value = downloads?.statusOf(novel.url)?.active ?? false;
   sync();
   downloads?.addListener(sync);
+  unawaited(_setReading(novel.url));
   try {
     await openReader(
       context,
@@ -96,6 +137,8 @@ Future<void> readNovel(
       },
     );
   } finally {
+    // Closed on purpose: the next launch starts in the library.
+    await _setReading(null);
     downloads?.removeListener(sync);
     downloading.dispose();
   }
