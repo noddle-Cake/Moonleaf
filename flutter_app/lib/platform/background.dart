@@ -5,16 +5,26 @@ import 'package:flutter/services.dart';
 
 import '../library/downloads.dart';
 import '../library/library_store.dart';
+import '../reader/full_dictionary.dart';
 
-/// Keeps downloads running while the app is in the background, using an
-/// Android foreground service with a progress notification.
+/// Keeps downloads (books and the full dictionary) running while the app is
+/// in the background, using an Android foreground service with a progress
+/// notification.
 class BackgroundDownloads {
-  BackgroundDownloads(this.downloads, this.store) {
+  BackgroundDownloads(
+    this.downloads,
+    this.store, {
+    FullDictionaryStore? dictionary,
+  }) : dictionary = dictionary ?? FullDictionaryStore.instance {
     if (!supported) return;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'cancel') await downloads.cancelAll();
+      if (call.method == 'cancel') {
+        this.dictionary.cancel();
+        await downloads.cancelAll();
+      }
     });
     downloads.addListener(_changed);
+    this.dictionary.addListener(_changed);
   }
 
   static const _channel = MethodChannel('moonleaf/background');
@@ -23,13 +33,16 @@ class BackgroundDownloads {
 
   final DownloadManager downloads;
   final LibraryStore store;
+  final FullDictionaryStore dictionary;
   bool _shown = false;
   String _last = '';
   DateTime _sent = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _later;
 
+  bool get _dictionaryBusy => dictionary.status == DictionaryStatus.downloading;
+
   void _changed() {
-    if (!downloads.busy) {
+    if (!downloads.busy && !_dictionaryBusy) {
       _later?.cancel();
       if (_shown) {
         _shown = false;
@@ -45,7 +58,17 @@ class BackgroundDownloads {
       _later = Timer(wait, _changed);
       return;
     }
-    final (title, text) = describe(downloads, store);
+    var (title, text) = describe(downloads, store);
+    var done = 0, total = 0;
+    final percent = (dictionary.progress * 100).floor();
+    if (!downloads.busy) {
+      title = 'Downloading dictionary';
+      text = '$percent% of $fullDictionarySize MB';
+      done = percent;
+      total = 100;
+    } else if (_dictionaryBusy) {
+      text = '$text · Dictionary $percent%';
+    }
     if ('$title|$text' == _last) return;
     _last = '$title|$text';
     _sent = DateTime.now();
@@ -54,8 +77,8 @@ class BackgroundDownloads {
         .invokeMethod<bool>('update', {
           'title': title,
           'text': text,
-          'done': 0,
-          'total': 0,
+          'done': done,
+          'total': total,
         })
         .catchError((Object _) => false);
   }
@@ -87,6 +110,7 @@ class BackgroundDownloads {
     _later?.cancel();
     if (!supported) return;
     downloads.removeListener(_changed);
+    dictionary.removeListener(_changed);
     _channel.setMethodCallHandler(null);
     if (_shown) _channel.invokeMethod<void>('stop').catchError((Object _) {});
   }

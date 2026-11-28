@@ -99,7 +99,7 @@ class DownloadService : Service() {
         ) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
-                    .apply { description = "Progress of books downloading in the background" }
+                    .apply { description = "Progress of books and the dictionary downloading in the background" }
             )
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

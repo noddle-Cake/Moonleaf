@@ -124,6 +124,7 @@ extension _SettingsTab on _LibraryScreenState {
             ],
           ),
         ),
+        const SliverToBoxAdapter(child: FullDictionarySection()),
         SliverToBoxAdapter(
           child: GroupedSection(
             header: 'About',

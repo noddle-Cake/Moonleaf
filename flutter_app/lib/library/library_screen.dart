@@ -9,12 +9,14 @@ import '../ui/components.dart';
 import '../ui/tokens.dart';
 import '../updates/app_updates_screen.dart';
 import 'add_novel_dialog.dart';
+import 'dictionary_offer.dart';
 import 'downloads.dart';
 import 'library_store.dart';
 import 'novel_cover.dart';
 import 'novel_detail_screen.dart';
 import 'reading.dart';
 import 'welcome_sheet.dart';
+import 'words_screen.dart';
 
 part 'tabs/library_tab.dart';
 part 'tabs/updates_tab.dart';
@@ -82,8 +84,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
     SharedLinks.link.addListener(_shared);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      if (widget.welcome) await showWelcomeOnce(context, store);
-      _shared();
+      if (widget.welcome) {
+        await showWelcomeOnce(context, store);
+        if (!mounted) return;
+        await offerFullDictionaryOnce(context);
+        if (!mounted) return;
+        // The app closed while a book was open: open it again where the
+        // reader left off. A shared link takes priority.
+        if (SharedLinks.link.value == null) {
+          await resumeReading(context, store, downloads: widget.downloads);
+        }
+      }
+      if (mounted) _shared();
     });
   }
 

@@ -247,7 +247,9 @@ void main() {
       voice = FakeVoice();
       Speech.instance = Speech(engineFor: (_) => voice);
       // Every word means the same thing, without the network.
+      // Nothing on the device knows the words, so Wiktionary is asked.
       Dictionary.instance = Dictionary(
+        wordNet: () async => throw StateError('no built-in dictionary'),
         client: MockClient((request) async {
           looked.add(Uri.decodeComponent(request.url.pathSegments.last));
           return http.Response(

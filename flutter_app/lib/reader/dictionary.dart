@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 
+import 'full_dictionary.dart';
+
 /// One meaning of a word.
 class Sense {
   const Sense(this.definition, [this.example]);
@@ -25,25 +27,45 @@ class Meaning {
   final String? lemma;
 }
 
-/// What a dictionary says about a word.
-class Definition {
-  const Definition(this.word, this.meanings, {required this.offline});
-  final String word;
-  final List<Meaning> meanings;
+/// Where a definition came from.
+enum DictionarySource {
+  /// WordNet, built into the app.
+  builtIn,
 
-  /// From the dictionary built into the app rather than Wiktionary.
-  final bool offline;
+  /// The downloaded Wiktionary dictionary.
+  full,
+
+  /// Wiktionary online.
+  online,
 }
 
-/// Looks words up on Wiktionary, falling back to WordNet (built in, English
-/// only) when offline or when Wiktionary doesn't know the word.
+/// What a dictionary says about a word.
+class Definition {
+  const Definition(this.word, this.meanings, {required this.source});
+  final String word;
+  final List<Meaning> meanings;
+  final DictionarySource source;
+
+  /// From a dictionary on the device rather than the internet.
+  bool get offline => source != DictionarySource.online;
+}
+
+/// Looks words up on the device: the downloaded Wiktionary dictionary if
+/// there is one, then WordNet (built in). Both are English only; other
+/// languages, and words neither knows, are looked up on Wiktionary online.
 class Dictionary {
-  Dictionary({http.Client? client, Future<ByteData> Function()? wordNet})
-    : _client = client ?? http.Client(),
-      _loadWordNet = wordNet ?? (() => rootBundle.load(wordNetAsset));
+  Dictionary({
+    http.Client? client,
+    Future<ByteData> Function()? wordNet,
+    this._full,
+  }) : _client = client ?? http.Client(),
+       _loadWordNet = wordNet ?? (() => rootBundle.load(wordNetAsset)) {
+    // Answers from WordNet may be better once the full dictionary arrives.
+    _full?.addListener(_cache.clear);
+  }
 
   /// Shared by the reader; tests swap in one without the network.
-  static Dictionary instance = Dictionary();
+  static Dictionary instance = Dictionary(full: FullDictionaryStore.instance);
   static const wordNetAsset = 'assets/dictionary/wordnet.txt.gz';
 
   /// How long to wait for Wiktionary before using the built-in dictionary.
@@ -51,6 +73,7 @@ class Dictionary {
 
   final http.Client _client;
   final Future<ByteData> Function() _loadWordNet;
+  final FullDictionaryStore? _full;
   final _cache = <String, Future<Definition?>>{};
   Future<_WordNet?>? _wordNet;
 
@@ -77,21 +100,128 @@ class Dictionary {
     final lang = language.split('-').first.toLowerCase();
     final key = '$lang:$word';
     return _cache[key] ??= _define(word, lang).then((d) {
-      // Only remember definitive answers, so going online later helps.
-      if (d == null || d.offline) _cache.remove(key);
+      // Not found may be found once online.
+      if (d == null) _cache.remove(key);
       return d;
     });
   }
 
-  Future<Definition?> _define(String word, String lang) async {
-    try {
-      final online = await _online(word, lang).timeout(_timeout);
-      if (online != null) return online;
-    } catch (_) {
-      // Offline or Wiktionary is unreachable: use the built-in dictionary.
+  /// Opens the dictionary on the device ahead of the first lookup, so
+  /// holding a word shows its meaning straight away.
+  Future<void> warmUp({String language = 'en'}) async {
+    if (language.split('-').first.toLowerCase() != 'en') return;
+    final full = _full;
+    if (full != null) {
+      await full.check();
+      if (full.status == DictionaryStatus.ready) {
+        await full.lookup('a');
+        return;
+      }
     }
-    // WordNet is English, and only loaded when needed (it takes memory).
-    return lang == 'en' ? _offline(word) : null;
+    await (_wordNet ??= _openWordNet());
+  }
+
+  Future<Definition?> _define(String word, String lang) async {
+    if (lang == 'en') {
+      final found = await _downloaded(word) ?? await _offline(word);
+      if (found != null) return found;
+    }
+    try {
+      return await _online(word, lang).timeout(_timeout);
+    } catch (_) {
+      // Offline or Wiktionary is unreachable.
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // The downloaded Wiktionary dictionary.
+
+  Future<Definition?> _downloaded(String word) async {
+    final full = _full;
+    if (full == null) return null;
+    try {
+      final rows = await full.lookup(word.toLowerCase());
+      if (rows == null || rows.isEmpty) return null;
+      final meanings = _meanings(word, rows);
+      // "ran": simple past of run. Show run's meanings too.
+      final lower = word.toLowerCase();
+      final lemmas = {
+        for (final r in rows)
+          if (r.lemma.isNotEmpty &&
+              (r.word == word || r.word == lower) &&
+              r.lemma.toLowerCase() != lower)
+            r.lemma,
+      };
+      final forms = <Meaning>[];
+      for (final lemma in lemmas.take(2)) {
+        final more = await full.lookup(lemma.toLowerCase());
+        if (more == null || more.isEmpty) continue;
+        forms.addAll(
+          _meanings(lemma, more.where((r) => r.lemma.isEmpty), lemma: lemma),
+        );
+      }
+      // The word's own meanings, then its base form's ("swords": plural of
+      // sword, then sword), then other spellings ("Swords", a town).
+      final own = meanings.where((m) => m.lemma == null);
+      final others = meanings.where((m) => m.lemma != null);
+      return Definition(word, [
+        ...own,
+        ...forms,
+        ...others,
+      ], source: DictionarySource.full);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const _posNames = {
+    'adj': 'adjective',
+    'adv': 'adverb',
+    'name': 'proper noun',
+    'intj': 'interjection',
+    'prep': 'preposition',
+    'conj': 'conjunction',
+    'pron': 'pronoun',
+    'det': 'determiner',
+    'num': 'numeral',
+    'prep_phrase': 'prepositional phrase',
+  };
+
+  /// Groups rows into meanings by word and part of speech, the word as
+  /// written first ("polish" before "Polish").
+  static List<Meaning> _meanings(
+    String word,
+    Iterable<DictionaryRow> rows, {
+    String? lemma,
+  }) {
+    final groups = <(String, String), List<Sense>>{};
+    for (final r in rows) {
+      groups
+          .putIfAbsent((r.word, r.pos), () => [])
+          .add(Sense(r.gloss, r.example.isEmpty ? null : r.example));
+    }
+    int rank(String w) => w == word
+        ? 0
+        : w == word.toLowerCase()
+        ? 1
+        : 2;
+    final keys = groups.keys.toList();
+    final order = {for (var i = 0; i < keys.length; i++) keys[i]: i};
+    keys.sort((a, b) {
+      final r = rank(a.$1).compareTo(rank(b.$1));
+      return r != 0 ? r : order[a]!.compareTo(order[b]!);
+    });
+    return [
+      for (final k in keys)
+        Meaning(
+          _posNames[k.$2] ?? k.$2.replaceAll('_', ' '),
+          groups[k]!,
+          lemma:
+              lemma ??
+              (k.$1 == word || k.$1 == word.toLowerCase() ? null : k.$1),
+        ),
+    ];
   }
 
   // ---------------------------------------------------------------------------
@@ -157,7 +287,9 @@ class Dictionary {
         Meaning((entry['partOfSpeech'] as String? ?? '').toLowerCase(), senses),
       );
     }
-    return meanings.isEmpty ? null : Definition(word, meanings, offline: false);
+    return meanings.isEmpty
+        ? null
+        : Definition(word, meanings, source: DictionarySource.online);
   }
 
   /// Text of a Wiktionary HTML snippet, without nested sub-senses and
@@ -310,7 +442,9 @@ class _WordNet {
         break;
       }
     }
-    return meanings.isEmpty ? null : Definition(word, meanings, offline: true);
+    return meanings.isEmpty
+        ? null
+        : Definition(word, meanings, source: DictionarySource.builtIn);
   }
 
   /// Splits 'a definition; "an example"; "another"'.
