@@ -90,6 +90,8 @@ SiteExtractor extractorFor(Uri url) {
       return const RoliaExtractor();
     case 'indratranslations.com':
       return const IndraExtractor();
+    case 'novelsworld.org':
+      return const NovelsWorldExtractor();
     case 'royalroad.com':
       return const RoyalRoadExtractor();
     case 'scribblehub.com':
@@ -103,7 +105,8 @@ SiteExtractor extractorFor(Uri url) {
     default:
       throw const ApiException(
         'This site is not supported yet. Try Royal Road, Scribble Hub, '
-        'FanFiction.net, AO3, Standard Ebooks, RoliaScan or Indra Translations.',
+        'FanFiction.net, AO3, Standard Ebooks, RoliaScan, Indra Translations '
+        'or Novels World.',
       );
   }
 }
@@ -293,6 +296,100 @@ class IndraExtractor extends SiteExtractor {
       throw const ApiException(
         'Indra Translations next link leaves this novel.',
       );
+    }
+    return chapter;
+  }
+}
+
+class NovelsWorldExtractor extends SiteExtractor {
+  const NovelsWorldExtractor();
+  @override
+  String get name => 'Novels World';
+
+  @override
+  bool isChapter(Uri url) {
+    final parts = _segments(url);
+    return parts.length == 3 && parts[0] == 'novel';
+  }
+
+  @override
+  Uri? novelFromPath(Uri chapter) => isChapter(chapter)
+      ? _page(chapter, '/novel/${_segments(chapter)[1]}')
+      : null;
+
+  @override
+  Uri? novelFromChapter(String source, Uri chapter) => novelFromPath(chapter);
+
+  @override
+  BookMetadata book(String source, Uri url) {
+    final doc = html.parse(source);
+    final first = resolveLink(
+      url,
+      doc
+          .querySelectorAll('a[href*="/novel/"]')
+          .where((a) => _text(a) == 'Start Reading')
+          .firstOrNull
+          ?.attributes['href'],
+    );
+    final title = _text(doc.querySelector('h1'));
+    final parts = _segments(url);
+    if (title.isEmpty ||
+        first == null ||
+        !isChapter(first) ||
+        !sameNovel(first, first) ||
+        parts.length < 2 ||
+        parts[0] != 'novel' ||
+        parts[1] != _segments(first)[1]) {
+      throw const ApiException(
+        'Novels World book title or first chapter link is missing.',
+      );
+    }
+    final synopsis = doc
+        .querySelectorAll('h2')
+        .where((h) => _text(h) == 'Synopsis')
+        .firstOrNull
+        ?.nextElementSibling;
+    final paragraphs = synopsis?.querySelectorAll('p') ?? <Element>[];
+    return BookMetadata(
+      title: title,
+      author:
+          (doc.querySelector('meta[name="author"]')?.attributes['content'] ??
+                  '')
+              .trim(),
+      firstChapter: first.toString(),
+      coverUrl: resolveLink(
+        url,
+        doc.querySelector('meta[property="og:image"]')?.attributes['content'],
+      )?.toString(),
+      description: paragraphs.isEmpty
+          ? _text(synopsis)
+          : paragraphs.map(_text).join(' '),
+    );
+  }
+
+  @override
+  NovelChapter chapter(String source, Uri url, int number) {
+    final doc = html.parse(source);
+    if (doc.querySelector('article .max-w-none') == null) {
+      throw const ApiException(
+        'Novels World chapter text is missing; only free chapters can be '
+        'downloaded.',
+      );
+    }
+    final next = doc
+        .querySelectorAll('a[href]')
+        .where((a) => _text(a) == 'Next chapter')
+        .firstOrNull;
+    final chapter = parseChapter(
+      doc,
+      url,
+      number,
+      'article .max-w-none',
+      next,
+      title: _text(doc.querySelector('article header h1')),
+    );
+    if (chapter.next != null && !sameNovel(url, chapter.next!)) {
+      throw const ApiException('Novels World next link leaves this novel.');
     }
     return chapter;
   }
@@ -844,6 +941,12 @@ bool sameNovel(Uri first, Uri next) {
           a[0] == b[0] &&
           a[1].contains('-chapter-') &&
           b[1].contains('-chapter-');
+    case 'novelsworld.org':
+      return a.length == 3 &&
+          b.length == 3 &&
+          a[0] == 'novel' &&
+          b[0] == 'novel' &&
+          a[1] == b[1];
     case 'scribblehub.com':
       String? story(List<String> s) =>
           s.length >= 3 && s[0] == 'read' ? s[1].split('-').first : null;
