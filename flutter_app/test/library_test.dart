@@ -87,6 +87,7 @@ void main() {
     await tester.tap(find.text('Browse Sources'));
     await tester.pumpAndSettle();
     expect(find.text('Indra Translations'), findsOneWidget);
+    expect(find.text('Novels World'), findsOneWidget);
     await tester.tap(find.text('Add a Novel by Link'));
     await tester.pumpAndSettle();
     await tester.enterText(

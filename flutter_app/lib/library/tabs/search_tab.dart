@@ -24,6 +24,7 @@ const _sources = [
     'Translated web novels',
     'https://indratranslations.com',
   ),
+  ('Novels World', 'Translated web novels', 'https://novelsworld.org'),
 ];
 
 extension _SearchTab on _LibraryScreenState {

@@ -11,10 +11,14 @@ Convert supported web novels to EPUB while preserving chapter formatting.
 | Standard Ebooks | Downloads the book's compatible EPUB |
 | RoliaScan | Follows the chapters |
 | Indra Translations | Follows publicly readable chapters |
+| Novels World | Follows the free chapters |
 
 Indra Translations accepts novel and chapter links. Paragraphs retain their
 displayed order, and hidden filler is excluded. Premium or login-only chapters
 stop the download with an access message.
+
+Novels World accepts novel and chapter links. The download stops after the
+last free chapter; Patreon-gated chapters aren't linked from the free ones.
 
 Scribble Hub and FanFiction.net ask every visitor to pass a human check
 (Cloudflare), so plain requests are blocked. The Android, iOS and macOS apps
