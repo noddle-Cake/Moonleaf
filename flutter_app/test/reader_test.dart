@@ -11,6 +11,7 @@ import 'package:novel_to_epub/data/site_extractors.dart';
 import 'package:novel_to_epub/reader/dictionary.dart';
 import 'package:novel_to_epub/reader/epub_document.dart';
 import 'package:novel_to_epub/reader/reader_screen.dart';
+import 'package:novel_to_epub/reader/reader_device.dart';
 import 'package:novel_to_epub/reader/reader_settings.dart';
 import 'package:novel_to_epub/reader/typesetter.dart';
 import 'package:novel_to_epub/theme.dart';
@@ -630,6 +631,69 @@ void main() {
       await tester.pumpAndSettle();
       await press(LogicalKeyboardKey.mediaPlayPause);
       expect(page(), second);
+    });
+
+    testWidgets('Android volume buttons and screen-on follow the reader', (
+      tester,
+    ) async {
+      ReaderDevice.reset();
+      final calls = <(String, Object?)>[];
+      const channel = MethodChannel('moonleaf/reader');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add((call.method, call.arguments));
+        return null;
+      });
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        );
+        ReaderDevice.reset();
+      });
+      Object? last(String method) => calls.lastWhere((c) => c.$1 == method).$2;
+      await open(tester);
+      expect(last('volumePages'), isTrue);
+      expect(last('keepScreenOn'), isTrue);
+      String page() => tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .firstWhere((t) => RegExp(r'^\d+ / \d+').hasMatch(t));
+      Future<void> press({required bool up}) async {
+        await ReaderDevice.pressVolume(up: up);
+        await tester.runAsync(
+          () => Future.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final start = page();
+      await press(up: false);
+      expect(page(), isNot(start));
+      await press(up: true);
+      expect(page(), start);
+      // Coming back from the background claims the buttons again, even if
+      // Android forgot them.
+      calls.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(last('volumePages'), isTrue);
+      expect(last('keepScreenOn'), isTrue);
+      // A screen over the reader gets the buttons back.
+      Navigator.of(tester.element(find.byType(ReaderScreen)))
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('Over')));
+      await tester.pumpAndSettle();
+      expect(last('volumePages'), isFalse);
+      Navigator.of(tester.element(find.text('Over'))).pop();
+      await tester.pumpAndSettle();
+      expect(last('volumePages'), isTrue);
+      // Closing the reader returns the buttons and lets the screen sleep.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(last('volumePages'), isFalse);
+      expect(last('keepScreenOn'), isFalse);
     });
 
     for (final size in const [Size(320, 568), Size(360, 640)]) {

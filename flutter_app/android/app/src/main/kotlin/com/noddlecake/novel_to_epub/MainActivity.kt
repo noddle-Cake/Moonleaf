@@ -3,6 +3,8 @@ package com.noddlecake.novel_to_epub
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.KeyEvent
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +24,10 @@ class MainActivity : FlutterActivity() {
     private var background: MethodChannel? = null
     private var shares: MethodChannel? = null
     private var updates: AppUpdateBridge? = null
+    private var reader: MethodChannel? = null
+
+    /** The reader is the top screen and the volume buttons turn its pages. */
+    private var volumePages = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -54,6 +60,26 @@ class MainActivity : FlutterActivity() {
             }
         }
         current = this
+        val readerChannel = MethodChannel(messenger, "moonleaf/reader")
+        reader = readerChannel
+        readerChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "volumePages" -> {
+                    volumePages = call.arguments as? Boolean ?: false
+                    result.success(null)
+                }
+                // Android ignores the flag while the app isn't on screen.
+                "keepScreenOn" -> {
+                    if (call.arguments as? Boolean == true) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         val readAloud = MethodChannel(messenger, "moonleaf/readaloud")
         ReadAloudService.onButton = { button ->
             runOnUiThread { readAloud.invokeMethod(button, null) }
@@ -114,6 +140,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Volume buttons are taken here, before any view sees them. Through
+     * Flutter's view they arrive only while that view has Android's focus,
+     * which it doesn't always get back when the app returns from the
+     * background; the buttons then changed the volume instead.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (volumePages &&
+            (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            // Holding a button keeps turning pages, as with other keys.
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                reader?.invokeMethod("volume", code == KeyEvent.KEYCODE_VOLUME_UP)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         deliverShare()
@@ -131,6 +177,8 @@ class MainActivity : FlutterActivity() {
         updates?.close()
         updates = null
         if (current == this) current = null
+        reader = null
+        volumePages = false
         shares = null
         DownloadService.onCancel = null
         ReadAloudService.onButton = null

@@ -417,7 +417,138 @@ String _join(String dir, String relative) {
   return parts.join('/');
 }
 
-String _clean(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
+String _clean(String text) => _collapse(text).trim();
+
+// Release builds run regular expressions in an interpreter, and these are
+// needed for every text node of every chapter, so the hot ones are written
+// as loops (they took most of the time to open a long book).
+final _textAlign = RegExp(r'text-align\s*:\s*(\w+)');
+const _voidTags = [
+  'br', 'hr', 'img', 'image', 'meta', 'link', 'input', 'col', 'area', //
+  'base', 'wbr', 'source', 'param', 'embed', 'track',
+];
+
+bool _isWord(int c) =>
+    (c >= 0x30 && c <= 0x39) ||
+    (c >= 0x41 && c <= 0x5a) ||
+    (c >= 0x61 && c <= 0x7a) ||
+    c == 0x5f;
+
+bool _isLetter(int c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
+
+/// XHTML allows `<title/>` or `<a id="x"/>`, which HTML parsing would treat
+/// as an unclosed element that swallows the rest of the chapter: they become
+/// `<a id="x"></a>`. Void elements such as `<br/>` stay. The same as
+/// replacing `<(?!(?:br|hr|…|track)\b)([a-zA-Z][\w:-]*)(\s[^<>]*?)?\s*/>`
+/// with `<$1$2></$1>`.
+String _openSelfClosed(String source) {
+  StringBuffer? out;
+  var copied = 0;
+  for (
+    var open = source.indexOf('<');
+    open >= 0;
+    open = source.indexOf('<', open + 1)
+  ) {
+    final close = source.indexOf('>', open + 1);
+    if (close < 0) break;
+    // The tag must end in "/>" and hold no other "<".
+    if (source.codeUnitAt(close - 1) != 0x2f || close - 1 <= open) continue;
+    final inner = source.lastIndexOf('<', close);
+    if (inner != open) continue;
+    final nameStart = open + 1;
+    if (!_isLetter(source.codeUnitAt(nameStart))) continue;
+    var nameEnd = nameStart + 1;
+    while (nameEnd < close - 1) {
+      final c = source.codeUnitAt(nameEnd);
+      if (!_isWord(c) && c != 0x3a && c != 0x2d) break;
+      nameEnd++;
+    }
+    final isVoid = _voidTags.any(
+      (v) =>
+          source.startsWith(v, nameStart) &&
+          (nameStart + v.length >= source.length ||
+              !_isWord(source.codeUnitAt(nameStart + v.length))),
+    );
+    if (isVoid) continue;
+    // After the name: nothing, or white space and then anything.
+    final rest = source.substring(nameEnd, close - 1);
+    if (rest.isNotEmpty && !_isSpace(rest.codeUnitAt(0))) continue;
+    var keep = rest.length;
+    while (keep > 1 && _isSpace(rest.codeUnitAt(keep - 1))) {
+      keep--;
+    }
+    final name = source.substring(nameStart, nameEnd);
+    (out ??= StringBuffer())
+      ..write(source.substring(copied, open))
+      ..write('<$name${rest.substring(0, keep)}></$name>');
+    copied = close + 1;
+    open = close;
+  }
+  if (out == null) return source;
+  out.write(source.substring(copied));
+  return out.toString();
+}
+
+/// The characters RegExp's `\s` matches.
+bool _isSpace(int c) =>
+    c == 0x20 ||
+    (c >= 0x09 && c <= 0x0d) ||
+    c == 0xa0 ||
+    c == 0x1680 ||
+    (c >= 0x2000 && c <= 0x200a) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202f ||
+    c == 0x205f ||
+    c == 0x3000 ||
+    c == 0xfeff;
+
+/// [text] with each run of white space (and zero-width spaces, with
+/// [zeroWidth]) replaced by one space.
+String _collapse(String text, {bool zeroWidth = false}) {
+  bool space(int c) => _isSpace(c) || (zeroWidth && c == 0x200b);
+  // Most text needs no change.
+  var clean = true;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c != 0x20 && space(c) ||
+        c == 0x20 && i + 1 < text.length && space(text.codeUnitAt(i + 1))) {
+      clean = false;
+      break;
+    }
+  }
+  if (clean) return text;
+  final out = StringBuffer();
+  var inSpace = false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (space(c)) {
+      if (!inSpace) out.writeCharCode(0x20);
+      inSpace = true;
+    } else {
+      out.writeCharCode(c);
+      inSpace = false;
+    }
+  }
+  return out.toString();
+}
+
+/// [text] without spaces and line breaks at the start ([start]) or end.
+String _trimBreaks(String text, {required bool start}) {
+  bool edge(int c) => c == 0x20 || c == 0x0a;
+  if (start) {
+    var i = 0;
+    while (i < text.length && edge(text.codeUnitAt(i))) {
+      i++;
+    }
+    return i == 0 ? text : text.substring(i);
+  }
+  var i = text.length;
+  while (i > 0 && edge(text.codeUnitAt(i - 1))) {
+    i--;
+  }
+  return i == text.length ? text : text.substring(0, i);
+}
 
 const _blockTags = {
   'p', 'div', 'section', 'article', 'aside', 'header', 'footer', 'main', //
@@ -446,12 +577,7 @@ class _Builder {
   Chapter build(int index, String source) {
     // XHTML allows <title/> or <a id="x"/>, which HTML parsing would treat as
     // an unclosed element that swallows the rest of the chapter.
-    source = source.replaceAllMapped(
-      RegExp(
-        r'<(?!(?:br|hr|img|image|meta|link|input|col|area|base|wbr|source|param|embed|track)\b)([a-zA-Z][\w:-]*)(\s[^<>]*?)?\s*/>',
-      ),
-      (m) => '<${m[1]}${m[2] ?? ''}></${m[1]}>',
-    );
+    source = _openSelfClosed(source);
     final doc = html.parse(source);
     final body = doc.body ?? doc.documentElement;
     if (body != null) _node(body, const TextRun(''));
@@ -515,7 +641,7 @@ class _Builder {
     _runs = [];
     if (!_pre) {
       while (merged.isNotEmpty) {
-        final t = merged.first.text.replaceFirst(RegExp(r'^[ \n]+'), '');
+        final t = _trimBreaks(merged.first.text, start: true);
         if (t.isEmpty) {
           merged.removeAt(0);
         } else {
@@ -524,7 +650,7 @@ class _Builder {
         }
       }
       while (merged.isNotEmpty) {
-        final t = merged.last.text.replaceFirst(RegExp(r'[ \n]+$'), '');
+        final t = _trimBreaks(merged.last.text, start: false);
         if (t.isEmpty) {
           merged.removeLast();
         } else {
@@ -554,7 +680,9 @@ class _Builder {
   BlockAlign? _alignOf(dom.Element e) {
     if (e.localName == 'center') return BlockAlign.center;
     final style = (e.attributes['style'] ?? '').toLowerCase();
-    final m = RegExp(r'text-align\s*:\s*(\w+)').firstMatch(style);
+    final m = style.contains('text-align')
+        ? _textAlign.firstMatch(style)
+        : null;
     final value = m?.group(1) ?? e.attributes['align']?.toLowerCase();
     return switch (value) {
       'center' => BlockAlign.center,
@@ -569,9 +697,9 @@ class _Builder {
     if (node is dom.Text) {
       var text = node.text.replaceAll(' ', ' ');
       if (!_pre) {
-        text = text.replaceAll(RegExp(r'[\s​]+'), ' ');
+        text = _collapse(text, zeroWidth: true);
         if (text == ' ' && _endsWithSpace) return;
-        if (_endsWithSpace) text = text.replaceFirst(RegExp(r'^ '), '');
+        if (_endsWithSpace && text.startsWith(' ')) text = text.substring(1);
       }
       if (text.isNotEmpty) {
         if (text.trim().isNotEmpty) _onlyMarker = false;
