@@ -21,6 +21,7 @@ import 'dictionary.dart';
 import 'epub_document.dart';
 import 'read_aloud.dart';
 import 'read_aloud_view.dart';
+import 'reader_device.dart';
 import 'reader_settings.dart';
 import 'typesetter.dart';
 
@@ -277,13 +278,17 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<void> _init() async {
     final settings = widget.settings ?? await ReaderSettings.load();
     final state = await BookState.load(widget.bookId);
-    // Ready for the first held word.
+    // Ready for the first held word, once the first page is up: loading
+    // the dictionary would compete with opening the book.
     if (settings.holdToDefine) {
-      unawaited(
-        Dictionary.instance
-            .warmUp(language: _language)
-            .catchError((Object _) {}),
-      );
+      _warmUp = Timer(const Duration(seconds: 2), () {
+        if (!mounted) return;
+        unawaited(
+          Dictionary.instance
+              .warmUp(language: _language)
+              .catchError((Object _) {}),
+        );
+      });
     }
     for (final entry in settings.customFonts.entries) {
       try {
@@ -311,6 +316,8 @@ class _ReaderScreenState extends State<ReaderScreen>
           : state.offset;
     });
     settings.addListener(_settingsChanged);
+    _syncVolume();
+    _awake();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && s.footer) setState(() {});
     });
@@ -320,6 +327,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   void _settingsChanged() {
     if (mounted) setState(() {});
     _applySystemUi();
+    _syncVolume();
   }
 
   void _applySystemUi() {
@@ -342,13 +350,26 @@ class _ReaderScreenState extends State<ReaderScreen>
       _save();
     } else if (state == AppLifecycleState.resumed) {
       _shownAt = DateTime.now();
+      _syncVolume(force: true);
+      _awake(force: true);
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Also when a screen opens over the reader or closes again.
+    _syncVolume();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_hardwareKey);
+    ReaderDevice.volumePages(this, on: false);
+    _awakeTimer?.cancel();
+    _warmUp?.cancel();
+    ReaderDevice.keepScreenOn(false);
     _stopAloud(rebuild: false);
     _updates?.cancel();
     widget.downloading?.removeListener(_rebuild);
@@ -522,6 +543,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _next() async {
+    _awake();
     if (_selection != null) return setState(() => _selection = null);
     if (_scrollMode) return _scrollBy(1);
     final l = _layout;
@@ -533,6 +555,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _previous() async {
+    _awake();
     if (_selection != null) return setState(() => _selection = null);
     if (_scrollMode) return _scrollBy(-1);
     if (_layout == null) return;
@@ -894,7 +917,14 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
       return KeyEventResult.ignored;
     }
-    switch (s.actionFor(key)) {
+    // Handled keys are consumed, so volume buttons don't change the volume.
+    return _act(s.actionFor(key))
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  bool _act(KeyAction? action) {
+    switch (action) {
       case KeyAction.next:
         _next();
       case KeyAction.previous:
@@ -902,10 +932,45 @@ class _ReaderScreenState extends State<ReaderScreen>
       case KeyAction.menu:
         _setMenu(!_menu);
       case null:
-        return KeyEventResult.ignored;
+        return false;
     }
-    // Handled keys are consumed, so volume buttons don't change the volume.
-    return KeyEventResult.handled;
+    return true;
+  }
+
+  /// On Android the volume buttons are taken before Flutter sees them (see
+  /// MainActivity), while the reader is the top screen and they turn pages.
+  void _syncVolume({bool force = false}) {
+    final on =
+        mounted &&
+        _settings != null &&
+        s.volumeKeys &&
+        ModalRoute.isCurrentOf(context) != false;
+    ReaderDevice.volumePages(this, on: on, onVolume: _volume, force: force);
+  }
+
+  void _volume(bool up) {
+    if (!mounted || _settings == null) return;
+    if (ModalRoute.isCurrentOf(context) == false) return;
+    _act(
+      s.actionFor(
+        up
+            ? LogicalKeyboardKey.audioVolumeUp
+            : LogicalKeyboardKey.audioVolumeDown,
+      ),
+    );
+  }
+
+  /// The screen stays on while reading, until the reader has been left
+  /// untouched for [_awakeFor] (someone who fell asleep reading).
+  static const _awakeFor = Duration(minutes: 10);
+  Timer? _awakeTimer;
+  Timer? _warmUp;
+
+  void _awake({bool force = false}) {
+    if (!mounted) return;
+    ReaderDevice.keepScreenOn(true, force: force);
+    _awakeTimer?.cancel();
+    _awakeTimer = Timer(_awakeFor, () => ReaderDevice.keepScreenOn(false));
   }
 
   // ---------------------------------------------------------------------------
@@ -1281,10 +1346,16 @@ class _ReaderScreenState extends State<ReaderScreen>
           child: Scaffold(
             key: _themed,
             backgroundColor: pal.background,
-            body: Focus(
-              autofocus: true,
-              onKeyEvent: _focusKey,
-              child: LayoutBuilder(builder: (context, box) => _body(box, pal)),
+            body: Listener(
+              // Any touch counts as reading, also scrolling and the menus.
+              onPointerDown: (_) => _awake(),
+              child: Focus(
+                autofocus: true,
+                onKeyEvent: _focusKey,
+                child: LayoutBuilder(
+                  builder: (context, box) => _body(box, pal),
+                ),
+              ),
             ),
           ),
         ),

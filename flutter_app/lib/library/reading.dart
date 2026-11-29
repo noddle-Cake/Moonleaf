@@ -105,10 +105,8 @@ Future<void> readNovel(
     );
     return;
   }
-  try {
-    await store.opened(novel.url);
-  } catch (_) {}
-  if (!context.mounted) return;
+  // Saved while the book opens, rather than before.
+  unawaited(store.opened(novel.url).catchError((Object _) {}));
   // While the book downloads, the reader shows chapters as they arrive.
   final downloading = ValueNotifier(false);
   void sync() =>
