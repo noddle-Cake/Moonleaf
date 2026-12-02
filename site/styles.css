@@ -251,9 +251,55 @@ p {
   background: #0b1311;
   box-shadow: 0 30px 60px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
-.phone img {
+.phone img,
+.phone video {
   border-radius: 26px;
   width: 100%;
+}
+.phone video {
+  display: block;
+  height: auto;
+  background: #f6f5f9;
+  cursor: pointer;
+}
+.phone.demo {
+  z-index: 1;
+}
+.demo-toggle {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(11 19 17 / 0.72);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 150ms ease-out;
+}
+.demo-toggle:hover,
+.demo-toggle:focus-visible {
+  opacity: 1;
+}
+.demo-toggle:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.demo-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+.demo-toggle .i-play,
+.demo-toggle[data-state="paused"] .i-pause {
+  display: none;
+}
+.demo-toggle[data-state="paused"] .i-play {
+  display: block;
 }
 .hero-phones .phone {
   position: absolute;
@@ -277,7 +323,8 @@ p {
     margin-bottom: 8px;
   }
   .hero-phones {
-    height: 420px;
+    /* Tall enough to show the whole demo phone (56% wide, 9:20 video). */
+    height: calc(min(100vw - 40px, 440px) * 1.25 + 64px);
     margin: 0 auto;
     width: 100%;
     max-width: 440px;
