@@ -8,10 +8,12 @@ import 'data/local_novel_service.dart';
 import 'library/downloads.dart';
 import 'library/library_store.dart';
 import 'library/library_screen.dart';
+import 'library/reading.dart';
 import 'platform/background.dart';
 import 'platform/device.dart';
 import 'platform/share.dart';
 import 'reader/dictionary.dart';
+import 'reader/reader_snapshot.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -19,6 +21,9 @@ Future<void> main() async {
   await Device.load();
   await SharedLinks.start();
   registerDictionaryLicense();
+  // While the splash screen is still up: closed mid-book, the first frame
+  // is that book's page.
+  await prepareResume();
   runApp(const NovelApp(welcome: true));
 }
 
@@ -116,6 +121,7 @@ class _NovelAppState extends State<NovelApp> {
     if (store == null) {
       return MaterialApp(
         theme: novelTheme(Brightness.light),
+        builder: (context, child) => _Reopening(child: child!),
         home: Scaffold(
           body: Center(
             child: _loadError == null
@@ -170,7 +176,8 @@ class _NovelAppState extends State<NovelApp> {
             if (browser != null) {
               child = BrowserHost(loader: browser, child: child!);
             }
-            if (!ereader) return child!;
+            child = _Reopening(ereader: ereader, child: child!);
+            if (!ereader) return child;
             return MediaQuery(
               data: MediaQuery.of(
                 context,
@@ -198,7 +205,7 @@ class _NovelAppState extends State<NovelApp> {
                   1,
                   0,
                 ]),
-                child: child!,
+                child: child,
               ),
             );
           },
@@ -212,4 +219,28 @@ class _NovelAppState extends State<NovelApp> {
       },
     );
   }
+}
+
+/// Covers the app with the last page of the book it is reopening, until the
+/// reader is on screen (see [prepareResume]).
+class _Reopening extends StatelessWidget {
+  const _Reopening({required this.child, this.ereader = false});
+  final Widget child;
+  final bool ereader;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+    valueListenable: reopening,
+    child: child,
+    builder: (context, id, child) => id == null
+        ? child!
+        : Stack(
+            children: [
+              child!,
+              Positioned.fill(
+                child: ReaderPlaceholder(bookId: id, ereaderApp: ereader),
+              ),
+            ],
+          ),
+  );
 }
