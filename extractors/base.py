@@ -74,7 +74,7 @@ class BaseExtractor(ABC):
             if "html" not in response.headers.get("content-type", ""):
                 return response.content
             refresh = re.search(r'http-equiv=["\']refresh["\'][^>]*url=([^"\'>\s]+)',
-                                response.text, re.I)
+                                response.text, re.IGNORECASE)
             target = self.link(url, refresh.group(1).replace("&amp;", "&")) if refresh else None
             if not target:
                 break

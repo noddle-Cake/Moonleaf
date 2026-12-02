@@ -1,9 +1,9 @@
 """Refuse to publish an APK whose signing identity or upgrade version changed."""
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 
 def verify(apk, version):
@@ -19,7 +19,7 @@ def verify(apk, version):
     # versions use "Signer #1" or SDK ranges. Source stamps aren't app signers.
     digests = {d.lower() for d in re.findall(
         r"^(?:Signer\b|V[0-9.]+ Signer\b)[^\r\n]*? certificate SHA-256 digest: "
-        r"([0-9a-fA-F]{64})[ \t]*$", certs, re.M)}
+        r"([0-9a-fA-F]{64})[ \t]*$", certs, re.MULTILINE)}
     if digests != {expected}:
         raise ValueError("APK signer does not match Moonleaf's permanent certificate; "
                          f"expected {expected}, found {sorted(digests)}")

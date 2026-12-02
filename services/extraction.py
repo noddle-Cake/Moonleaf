@@ -1,4 +1,4 @@
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import urldefrag
 
 from extractors.base import ExtractionError

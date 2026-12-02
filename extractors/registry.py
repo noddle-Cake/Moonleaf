@@ -1,11 +1,11 @@
 from urllib.parse import urlsplit
 
 from .base import BaseExtractor
-from .official import Ao3Extractor, StandardEbooksExtractor
-from .royalRoad import RoyalRoadExtractor
-from .roliascan import RoliaScanExtractor
 from .indra import IndraExtractor
 from .novelsworld import NovelsWorldExtractor
+from .official import Ao3Extractor, StandardEbooksExtractor
+from .roliascan import RoliaScanExtractor
+from .royal_road import RoyalRoadExtractor
 
 EXTRACTORS: list[type[BaseExtractor]] = [RoyalRoadExtractor, RoliaScanExtractor, Ao3Extractor,
                                          StandardEbooksExtractor, IndraExtractor,

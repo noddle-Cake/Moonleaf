@@ -1,10 +1,10 @@
 """Deploy the existing Moonleaf host without racing its scheduled APK mirror."""
 import argparse
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 
 def main():

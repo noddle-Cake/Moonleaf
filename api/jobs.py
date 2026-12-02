@@ -5,7 +5,7 @@ from threading import Event, Lock
 from time import monotonic
 from uuid import uuid4
 
-from services.extraction import ExtractionService, ExtractionCancelled
+from services.extraction import ExtractionCancelled, ExtractionService
 
 
 @dataclass
@@ -67,7 +67,7 @@ class JobStore:
         except ExtractionCancelled:
             with self.lock:
                 job.status = "cancelled"
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any failure is reported on the job
             with self.lock:
                 job.status = "cancelled" if job.cancel.is_set() else "failed"
                 job.error = None if job.cancel.is_set() else str(exc)

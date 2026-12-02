@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 
 from extractors.base import ExtractionError
 from extractors.roliascan import RoliaScanExtractor
-from extractors.royalRoad import RoyalRoadExtractor
+from extractors.royal_road import RoyalRoadExtractor
 
 NOVEL = 'https://roliascan.com/manga/sample-novel/'
 CHAPTER = 'https://roliascan.com/read/sample-novel/ch7-130/'

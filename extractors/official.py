@@ -1,6 +1,6 @@
 """Sites that publish their own EPUB files: Moonleaf downloads those."""
 import re
-from urllib.parse import urlsplit, urlunsplit, urlencode, parse_qsl
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .base import BaseExtractor, ExtractionError
 

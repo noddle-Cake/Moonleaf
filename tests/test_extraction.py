@@ -6,10 +6,10 @@ from bs4 import BeautifulSoup
 
 from extractors.base import ExtractionError
 from extractors.registry import get_extractor
-from extractors.royalRoad import RoyalRoadExtractor
+from extractors.royal_road import RoyalRoadExtractor
 from models.chapter import Chapter
-from services.extraction import ExtractionService
 from services.epub_builder import EpubBuilder
+from services.extraction import ExtractionService
 
 
 def soup(html):

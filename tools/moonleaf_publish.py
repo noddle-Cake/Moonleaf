@@ -4,15 +4,15 @@ This is also the installed moonleaf-apk timer's implementation. Signing keys
 are never needed here: only the public certificate pin and Android SDK tools.
 """
 import argparse
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 if __package__:

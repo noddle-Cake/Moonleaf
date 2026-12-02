@@ -1,8 +1,8 @@
 """Publishing must reject APKs that Android cannot accept as our next update."""
 import os
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from tools.verify_android_release import verify
@@ -63,9 +63,12 @@ class ReleaseVerificationTests(unittest.TestCase):
 
     def test_missing_or_invalid_certificate_pin(self):
         for value in ['', 'not-a-certificate']:
-            with self.subTest(value=value), patch.dict(os.environ, {'EXPECTED_CERT_SHA256': value}):
-                with self.assertRaisesRegex(ValueError, 'pin the release certificate'):
-                    self.check()
+            with (
+                self.subTest(value=value),
+                patch.dict(os.environ, {'EXPECTED_CERT_SHA256': value}),
+                self.assertRaisesRegex(ValueError, 'pin the release certificate'),
+            ):
+                self.check()
 
     def test_wrong_key(self):
         with self.assertRaisesRegex(ValueError, 'permanent certificate'):

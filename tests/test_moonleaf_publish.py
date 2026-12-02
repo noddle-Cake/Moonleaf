@@ -1,12 +1,12 @@
 """Failed or concurrent deployments must not publish partial APKs or roll back updates."""
 import hashlib
-from io import BytesIO
 import json
 import multiprocessing
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import time
 import unittest
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools import moonleaf_publish as publish

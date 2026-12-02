@@ -1,8 +1,10 @@
 import uuid
 from html import escape
-from tempfile import TemporaryDirectory
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from ebooklib import epub
+
 
 class EpubBuilder:
     def __init__(self, title: str, author: str, cover_bytes: bytes | None = None):
