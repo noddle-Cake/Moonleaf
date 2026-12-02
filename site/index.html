@@ -66,7 +66,8 @@
           "https://moonleaf.cjservin.com/assets/screens/reader-paper-highlight.webp",
           "https://moonleaf.cjservin.com/assets/screens/reader-night-typeset.webp",
           "https://moonleaf.cjservin.com/assets/screens/reader-sepia-menu.webp",
-          "https://moonleaf.cjservin.com/assets/screens/reader-eink-contents.webp"
+          "https://moonleaf.cjservin.com/assets/screens/reader-eink-contents.webp",
+          "https://moonleaf.cjservin.com/assets/screens/library-grid.webp"
         ],
         "featureList": [
           "Download books from Royal Road, Scribble Hub, FanFiction.net, AO3, Standard Ebooks, RoliaScan, Indra Translations and Novels World as EPUB files on the device",
@@ -178,9 +179,15 @@
           </div>
           <p class="meta">Android 7.0 or later · about 145 MB · Royal Road, Scribble Hub, FanFiction.net, AO3 and more · reads any EPUB</p>
         </div>
-        <div class="hero-phones" aria-hidden="true">
-          <div class="phone back"><img src="/assets/screens/reader-dusk.webp" alt="" width="780" height="1688" fetchpriority="high"></div>
-          <div class="phone front"><img src="/assets/screens/reader-paper-highlight.webp" alt="" width="780" height="1688" fetchpriority="high"></div>
+        <div class="hero-phones">
+          <div class="phone back" aria-hidden="true"><img src="/assets/screens/reader-dusk.webp" alt="" width="780" height="1688" fetchpriority="high"></div>
+          <div class="phone front demo">
+            <video data-demo src="/assets/video/moonleaf-demo.mp4" poster="/assets/video/moonleaf-demo-poster.webp" width="540" height="1200" muted loop playsinline preload="metadata" controls aria-label="Demo of the Moonleaf app: adding Alice’s Adventures in Wonderland from a link, opening chapter one, turning pages by tapping and by dragging, switching to the Sepia and Dusk themes, and holding a word to see its definition, every action, and save it to My Words."></video>
+            <button class="demo-toggle" type="button" data-demo-toggle hidden aria-label="Pause the demo">
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -299,7 +306,7 @@
           </ul>
           <a class="btn btn-ink" href="/download/">Get Moonleaf for Android</a>
         </div>
-        <div class="phone"><img src="/assets/screens/reader-sepia-menu.webp" alt="Moonleaf reading a chapter with the reader menu open in the Sepia theme." width="780" height="1688" loading="lazy"></div>
+        <div class="phone"><img src="/assets/screens/library-grid.webp" alt="The Moonleaf library: a grid of book covers with reading progress, a search field, and shelves for All, Plan to read, Reading and Completed." width="780" height="1733" loading="lazy"></div>
       </div>
     </section>
 
@@ -403,5 +410,38 @@
       <p>Moonleaf saves chapters for personal, offline reading. Please support authors on the sites where they publish. Moonleaf is not affiliated with Royal Road, Scribble Hub, FanFiction.net, AO3, Standard Ebooks, RoliaScan, Indra Translations, Novels World, KOReader or Mihon.</p>
     </div>
   </footer>
+  <script>
+    // Hero demo: plays muted while on screen, pauses when scrolled away or
+    // when the tab is hidden. Starts paused under reduced motion. Without
+    // JS the video keeps its native controls.
+    (function () {
+      var video = document.querySelector('[data-demo]');
+      var toggle = document.querySelector('[data-demo-toggle]');
+      if (!video || !toggle) return;
+      video.controls = false;
+      toggle.hidden = false;
+      var wanted = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var visible = false;
+      function sync() {
+        var play = wanted && visible && !document.hidden;
+        if (play && video.paused) video.play().catch(function () {});
+        if (!play && !video.paused) video.pause();
+        toggle.setAttribute('aria-label', wanted ? 'Pause the demo' : 'Play the demo');
+        toggle.dataset.state = wanted ? 'playing' : 'paused';
+      }
+      toggle.addEventListener('click', function () { wanted = !wanted; sync(); });
+      video.addEventListener('click', function () { wanted = !wanted; sync(); });
+      document.addEventListener('visibilitychange', sync);
+      if ('IntersectionObserver' in window) {
+        new IntersectionObserver(function (entries) {
+          visible = entries[0].isIntersecting;
+          sync();
+        }, { threshold: 0.25 }).observe(video);
+      } else {
+        visible = true;
+      }
+      sync();
+    })();
+  </script>
 </body>
 </html>
