@@ -152,6 +152,17 @@ const readerPalettes = {
   ),
 };
 
+/// The page colors for a palette key; `app` follows the app's appearance.
+ReaderPalette resolvePalette(
+  String key, {
+  required bool dark,
+  bool ereaderApp = false,
+}) {
+  if (key != 'app') return readerPalettes[key] ?? readerPalettes['paper']!;
+  if (ereaderApp) return readerPalettes[dark ? 'eink-dark' : 'eink']!;
+  return readerPalettes[dark ? 'dusk' : 'paper']!;
+}
+
 class ReaderFont {
   const ReaderFont(this.label, this.family, [this.fallback = const []]);
   final String label;

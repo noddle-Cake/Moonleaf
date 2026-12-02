@@ -6,6 +6,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -23,57 +25,185 @@ import 'read_aloud.dart';
 import 'read_aloud_view.dart';
 import 'reader_device.dart';
 import 'reader_settings.dart';
+import 'reader_snapshot.dart';
 import 'typesetter.dart';
 
 part 'reader_panels.dart';
 
-/// Parses an EPUB and opens it in the reader. Returns false if it could not be
-/// opened (an error message has been shown).
+/// Opens a book in the reader. The reader appears at once, showing the last
+/// page read (or a skeleton page) while the book is read and parsed.
+/// Returns false if it could not be opened (an error message has been shown).
+///
+/// [bytes] may be a future, so reading the file overlaps the page opening.
+/// With [instant] the reader appears without a transition, as when the app
+/// reopens the book it was closed on. [missing] is shown when [bytes]
+/// completes with null.
 Future<bool> openReader(
   BuildContext context, {
   required String bookId,
-  required Uint8List bytes,
+  required FutureOr<Uint8List?> bytes,
   bool ereaderApp = false,
   void Function(double progress)? onProgress,
   int? chapter,
   int? offset,
   Stream<Uint8List>? updates,
   ValueListenable<bool>? downloading,
+  bool instant = false,
+  String missing = 'This book could not be found.',
+  VoidCallback? onShown,
 }) async {
-  final EpubDocument document;
-  try {
-    document = await parseEpub(bytes);
-  } catch (error) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is FormatException
-                ? error.message
-                : 'This EPUB could not be opened.',
-          ),
-        ),
-      );
-    }
-    return false;
-  }
+  var opened = true;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  await ReaderPlaceholder.prepare(bookId, snapshot: chapter == null);
   if (!context.mounted) return false;
-  await Navigator.push(
-    context,
-    MaterialPageRoute<void>(
-      builder: (_) => ReaderScreen(
-        bookId: bookId,
-        document: document,
-        ereaderApp: ereaderApp,
-        onProgress: onProgress,
-        initialChapter: chapter,
-        initialOffset: offset,
-        updates: updates,
-        downloading: downloading,
-      ),
+  // Reopening the book the app was closed on: the page fills the screen
+  // straight away, as it did when the app closed.
+  final hideBars = instant && (PageSnapshot.lastSettings?.fullscreen ?? false);
+  if (hideBars) {
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+    );
+  }
+  Widget loader(BuildContext _) => _ReaderLoader(
+    bookId: bookId,
+    bytes: bytes,
+    missing: missing,
+    onFailed: (message) {
+      opened = false;
+      if (hideBars) {
+        unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+      }
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    },
+    builder: (document, placeholder) => ReaderScreen(
+      bookId: bookId,
+      document: document,
+      ereaderApp: ereaderApp,
+      onProgress: onProgress,
+      initialChapter: chapter,
+      initialOffset: offset,
+      updates: updates,
+      downloading: downloading,
+      placeholder: placeholder,
+    ),
+    // Opened at a chosen chapter, the saved page isn't the one coming up.
+    placeholder: ReaderPlaceholder(
+      bookId: bookId,
+      ereaderApp: ereaderApp,
+      useSnapshot: chapter == null,
     ),
   );
-  return true;
+  final closed = Navigator.push(
+    context,
+    instant
+        ? PageRouteBuilder<void>(
+            pageBuilder: (context, _, _) => loader(context),
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: const Duration(milliseconds: 200),
+            transitionsBuilder: (_, animation, _, child) =>
+                FadeTransition(opacity: animation, child: child),
+          )
+        : MaterialPageRoute<void>(builder: loader),
+  );
+  if (onShown != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => onShown());
+  }
+  await closed;
+  return opened;
+}
+
+/// Reads and parses the book, showing [placeholder] until it's ready.
+class _ReaderLoader extends StatefulWidget {
+  const _ReaderLoader({
+    required this.bookId,
+    required this.bytes,
+    required this.missing,
+    required this.onFailed,
+    required this.builder,
+    required this.placeholder,
+  });
+  final String bookId;
+  final FutureOr<Uint8List?> bytes;
+  final String missing;
+  final void Function(String message) onFailed;
+  final Widget Function(EpubDocument document, Widget placeholder) builder;
+  final Widget placeholder;
+
+  @override
+  State<_ReaderLoader> createState() => _ReaderLoaderState();
+}
+
+class _ReaderLoaderState extends State<_ReaderLoader> {
+  EpubDocument? _document;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    String? failure;
+    try {
+      final bytes = await widget.bytes;
+      if (bytes == null) {
+        failure = widget.missing;
+      } else {
+        final document = await parseEpubCached(widget.bookId, bytes);
+        if (mounted) setState(() => _document = document);
+        return;
+      }
+    } on FormatException catch (error) {
+      failure = error.message;
+    } catch (_) {
+      failure = 'This EPUB could not be opened.';
+    }
+    if (!mounted) return;
+    widget.onFailed(failure);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final document = _document;
+    if (document == null) {
+      return Scaffold(body: SizedBox.expand(child: widget.placeholder));
+    }
+    return widget.builder(document, widget.placeholder);
+  }
+}
+
+/// The most recently opened book, parsed, so closing and reopening it (or
+/// opening it again from its page) skips parsing.
+(String, int, int, EpubDocument)? _parsed;
+
+/// Like [parseEpub], reusing the last book's parse when the file hasn't
+/// changed.
+Future<EpubDocument> parseEpubCached(String bookId, Uint8List bytes) async {
+  final sum = _quickSum(bytes);
+  if (_parsed case (final id, final length, final s, final doc)
+      when id == bookId && length == bytes.length && s == sum) {
+    return doc;
+  }
+  final doc = await parseEpub(bytes);
+  _parsed = (bookId, bytes.length, sum, doc);
+  return doc;
+}
+
+/// A cheap fingerprint of the file: a sample of its bytes.
+int _quickSum(Uint8List bytes) {
+  var hash = 0x811c9dc5;
+  final step = math.max(1, bytes.length ~/ 4096);
+  for (var i = 0; i < bytes.length; i += step) {
+    hash = ((hash ^ bytes[i]) * 0x01000193) & 0xFFFFFFFF;
+  }
+  // The end of the archive changes whenever chapters are added.
+  for (var i = math.max(0, bytes.length - 256); i < bytes.length; i++) {
+    hash = ((hash ^ bytes[i]) * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash;
 }
 
 /// Parses off the UI thread where isolates are available (not on the web).
@@ -100,9 +230,13 @@ class ReaderScreen extends StatefulWidget {
     this.initialOffset,
     this.updates,
     this.downloading,
+    this.placeholder,
   });
   final String bookId;
   final EpubDocument document;
+
+  /// Shown until the first page is laid out (see [ReaderPlaceholder]).
+  final Widget? placeholder;
 
   /// Newer versions of the book while it downloads. The reader adds their
   /// chapters without losing the place.
@@ -121,7 +255,7 @@ class ReaderScreen extends StatefulWidget {
 typedef _Mark = (int, int, Color, bool);
 
 class _ReaderScreenState extends State<ReaderScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late EpubDocument _doc = widget.document;
   EpubDocument get doc => _doc;
   StreamSubscription<Uint8List>? _updates;
@@ -145,7 +279,32 @@ class _ReaderScreenState extends State<ReaderScreen>
   List<int?> _counts = [];
   int _chapter = 0, _offset = 0, _page = 0;
   bool _menu = false;
-  int _direction = 1;
+
+  /// Page turns. [_turn] is the shown page's offset in page widths
+  /// (negative: moved left). While a turn animates or follows a finger,
+  /// [_peer] is the neighboring page drawn beside it, on the right when
+  /// [_peerSide] is 1 and on the left when it is -1.
+  late final AnimationController _turn = AnimationController(
+    vsync: this,
+    lowerBound: -1,
+    upperBound: 1,
+    value: 0,
+  );
+  (int, int)? _peer;
+  int _peerSide = 1;
+  bool _dragging = false;
+
+  /// Finishes a turn whose page is still settling into place.
+  VoidCallback? _settle;
+
+  /// What the last page snapshot showed, so the same page isn't captured
+  /// twice.
+  final _shot = GlobalKey();
+  String? _shotTaken;
+
+  /// Whether a page has been shown yet; until then the placeholder covers
+  /// the reader.
+  bool _laidOut = false;
 
   /// Selected chapter range and whether the user is still dragging.
   (int, int, int)? _selection;
@@ -307,6 +466,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       0,
       doc.chapters.length - 1,
     );
+    PageSnapshot.lastSettings = settings;
     setState(() {
       _settings = settings;
       _state = state;
@@ -382,6 +542,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       _save();
     }
     _scroll?.dispose();
+    _turn.dispose();
     for (final l in _layouts.values) {
       l.dispose();
     }
@@ -391,15 +552,11 @@ class _ReaderScreenState extends State<ReaderScreen>
     super.dispose();
   }
 
-  ReaderPalette get palette {
-    final key = _settings?.palette ?? 'app';
-    if (key != 'app') return readerPalettes[key]!;
-    final dark = Theme.of(_ctx).brightness == Brightness.dark;
-    if (widget.ereaderApp) {
-      return readerPalettes[dark ? 'eink-dark' : 'eink']!;
-    }
-    return readerPalettes[dark ? 'dusk' : 'paper']!;
-  }
+  ReaderPalette get palette => resolvePalette(
+    _settings?.palette ?? 'app',
+    dark: Theme.of(_ctx).brightness == Brightness.dark,
+    ereaderApp: widget.ereaderApp,
+  );
 
   /// E-ink screen mode: automatic on e-ink devices, the e-reader app
   /// appearance and E-ink page colors, unless the reader turned it on or off.
@@ -425,6 +582,12 @@ class _ReaderScreenState extends State<ReaderScreen>
     _tsKey = key;
     _gen++;
     _view++;
+    // Pages are laid out again: a turn in progress has nothing to show.
+    _turn.stop();
+    _settle = null;
+    _peer = null;
+    _dragging = false;
+    if (_turn.value != 0) _turn.value = 0;
     for (final l in _layouts.values) {
       l.dispose();
     }
@@ -525,24 +688,161 @@ class _ReaderScreenState extends State<ReaderScreen>
     _shownAt = DateTime.now();
   }
 
-  void _show(int chapter, int page, int direction) {
+  void _show(int chapter, int page, int direction, {bool animate = true}) {
     final l = _layouts[chapter];
     if (l == null) return;
     _record(forward: direction > 0);
+    final from = (_chapter, _page);
+    final slide = animate && _animate && !_scrollMode;
     setState(() {
-      _direction = direction;
       _chapter = chapter;
       _page = page.clamp(0, l.pages.length - 1);
       _offset = l.pages[_page].start;
       _selection = null;
       if (_returnTo != null && ++_movesSinceJump > 6) _returnTo = null;
+      // The page that was showing moves out on the other side.
+      _peer = slide ? from : null;
+      _peerSide = -direction;
     });
+    if (slide) {
+      _turn.value = direction.toDouble();
+      _turn
+          .animateTo(
+            0,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          )
+          .whenCompleteOrCancel(() {
+            if (mounted && !_dragging && _settle == null && _turn.value == 0) {
+              setState(() => _peer = null);
+            }
+          });
+    } else if (_turn.value != 0) {
+      _turn.value = 0;
+    }
     _evict();
     _preload();
     _scheduleSave();
   }
 
+  /// The page next to the shown one: [direction] 1 is the next page, -1 the
+  /// previous one. Null at either end of the book, or when the neighboring
+  /// chapter isn't laid out yet.
+  (int, int)? _neighbor(int direction) {
+    final l = _layout;
+    if (l == null) return null;
+    final page = _page + direction;
+    if (page >= 0 && page < l.pages.length) return (_chapter, page);
+    final n = _layouts[_chapter + direction];
+    if (n == null || n.pages.isEmpty) return null;
+    return (_chapter + direction, direction > 0 ? 0 : n.pages.length - 1);
+  }
+
+  /// Ends any page turn in progress at once.
+  void _finishTurn() {
+    if (!_turn.isAnimating && _settle == null && _peer == null) return;
+    _turn.stop();
+    final settle = _settle;
+    _settle = null;
+    if (settle != null) {
+      settle();
+    } else {
+      if (_turn.value != 0) _turn.value = 0;
+      if (_peer != null) setState(() => _peer = null);
+    }
+  }
+
+  /// Pages follow the finger: on phones with slide turns, not on e-ink,
+  /// where every frame of a moving page would flash.
+  bool get _dragTurns =>
+      s.swipe &&
+      _animate &&
+      s.animation == PageAnimation.slide &&
+      !_scrollMode &&
+      _selection == null &&
+      !_menu;
+
+  /// Moves the page with a horizontal drag, revealing its neighbor.
+  void _dragTo(Offset swipe) {
+    final width = _content.width;
+    if (width <= 0) return;
+    if (!_dragging) {
+      if (swipe.dx.abs() < 12 || swipe.dx.abs() < swipe.dy.abs() * 1.2) {
+        return;
+      }
+      _finishTurn();
+      _dragging = true;
+    }
+    final side = swipe.dx < 0 ? 1 : -1;
+    final forward = (side > 0) != (s.tapLayout == TapLayout.inverted);
+    final neighbor = _neighbor(forward ? 1 : -1);
+    if (neighbor != _peer || side != _peerSide) {
+      setState(() {
+        _peer = neighbor;
+        _peerSide = side;
+      });
+    }
+    var o = swipe.dx / width;
+    // At the first or last page the page gives a little, then stops.
+    if (neighbor == null) o *= .15;
+    _turn.value = o.clamp(-1.0, 1.0);
+  }
+
+  /// Lets go of a dragged page: it turns if it was pulled far or flung,
+  /// otherwise it springs back.
+  void _endDrag(double velocity, {bool cancel = false}) {
+    _dragging = false;
+    final peer = _peer;
+    final side = _peerSide;
+    final o = _turn.value;
+    // Speed toward the neighboring page (pixels per second).
+    final toward = -side * velocity;
+    final turn =
+        !cancel &&
+        peer != null &&
+        toward > -300 &&
+        (o.abs() > .3 || toward > 600);
+    void done() {
+      if (!mounted) return;
+      final settle = _settle;
+      _settle = null;
+      settle?.call();
+    }
+
+    if (turn) {
+      final forward =
+          peer.$1 > _chapter || (peer.$1 == _chapter && peer.$2 > _page);
+      _settle = () {
+        _show(peer.$1, peer.$2, forward ? 1 : -1, animate: false);
+        if (_peer != null) setState(() => _peer = null);
+      };
+      final left = 1 - o.abs();
+      _turn
+          .animateTo(
+            -side.toDouble(),
+            duration: Duration(
+              milliseconds: (300 * left).clamp(80, 300).round(),
+            ),
+            curve: Curves.easeOutCubic,
+          )
+          .whenCompleteOrCancel(done);
+    } else {
+      _settle = () {
+        if (_turn.value != 0) _turn.value = 0;
+        if (_peer != null) setState(() => _peer = null);
+      };
+      _turn
+          .animateTo(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+          .whenCompleteOrCancel(done);
+    }
+  }
+
   Future<void> _next() async {
+    _finishTurn();
     _awake();
     if (_selection != null) return setState(() => _selection = null);
     if (_scrollMode) return _scrollBy(1);
@@ -555,6 +855,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _previous() async {
+    _finishTurn();
     _awake();
     if (_selection != null) return setState(() => _selection = null);
     if (_scrollMode) return _scrollBy(-1);
@@ -598,6 +899,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     bool remember = true,
     (int, int, int)? hit,
   }) async {
+    _finishTurn();
     chapter = chapter.clamp(0, doc.chapters.length - 1);
     if (remember) {
       _returnTo = (_chapter, _offset);
@@ -607,7 +909,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     final l = await _load(chapter);
     if (l == null || !mounted) return;
     setState(() {
-      _direction = chapter >= _chapter ? 1 : -1;
       _chapter = chapter;
       _page = l.pageOf(offset);
       _offset = _scrollMode ? offset : l.pages[_page].start;
@@ -635,6 +936,42 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (_progress >= .999 && !_growing) state.finished ??= DateTime.now();
     state.save();
     widget.onProgress?.call(_progress);
+    _snapshot();
+  }
+
+  /// Saves a picture of the page, so reopening the book can show it at once
+  /// (see [ReaderPlaceholder]). Only a settled page with nothing over it.
+  void _snapshot() {
+    if (!mounted || _settings == null || _layout == null) return;
+    if (_menu || _selection != null || _dragging || _peer != null) return;
+    if (_pinchSize != null || _turn.isAnimating) return;
+    // With a frame on its way the picture could be out of date.
+    if (SchedulerBinding.instance.hasScheduledFrame) return;
+    final boundary = _shot.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary || !boundary.attached) return;
+    final pal = palette;
+    final key =
+        '$_tsKey|$_chapter|$_page|$_offset|${pal.label}|$_bookmarked|'
+        '${_state!.highlights.length}|${_aloud != null}';
+    if (key == _shotTaken) return;
+    _shotTaken = key;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    unawaited(
+      PageSnapshot.capture(
+        widget.bookId,
+        boundary,
+        pixelRatio: ratio,
+        meta: {
+          'w': boundary.size.width,
+          'h': boundary.size.height,
+          'dpr': ratio,
+          'layout': s.layoutKey,
+          'palette': pal.label,
+          'chapter': _chapter,
+          'offset': _offset,
+        },
+      ).catchError((Object _) {}),
+    );
   }
 
   /// Progress as shown to the reader: by page once book pages are counted,
@@ -976,10 +1313,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   // ---------------------------------------------------------------------------
   // Building.
 
-  List<_Mark> _marks() {
+  List<_Mark> _marks([int? chapter]) {
     final state = _state!;
+    final c = chapter ?? _chapter;
     return [
-      if (_aloud?.current case final at? when at.chapter == _chapter)
+      if (_aloud?.current case final at? when at.chapter == c)
         (
           at.start,
           at.end,
@@ -989,7 +1327,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           false,
         ),
       for (final h in state.highlights)
-        if (h.chapter == _chapter)
+        if (h.chapter == c)
           (
             h.start,
             h.end,
@@ -1000,9 +1338,9 @@ class _ReaderScreenState extends State<ReaderScreen>
                 : highlightColors[h.color] ?? palette.highlight,
             h.color == 'underline',
           ),
-      if (_searchHit case final hit? when hit.$1 == _chapter)
+      if (_searchHit case final hit? when hit.$1 == c)
         (hit.$2, hit.$3, const Color(0x88FF9800), false),
-      if (_selection case final sel? when sel.$1 == _chapter)
+      if (_selection case final sel? when sel.$1 == c)
         (
           sel.$2,
           sel.$3,
@@ -1172,45 +1510,75 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
   }
 
-  Widget _pageView(ChapterLayout l) {
-    final info = l.pages[_page.clamp(0, l.pages.length - 1)];
-    final key = ValueKey('$_view-${doc.chapters[_chapter].path}-$_page');
-    final page = ColoredBox(
-      key: key,
-      color: palette.background,
-      child: CustomPaint(
-        size: _content.size,
-        painter: PagePainter(
-          layout: l,
-          slices: info.slices,
-          palette: palette,
-          marks: _marks(),
-          invertImages: s.invertImages,
+  /// One page, painted once into its own layer: moving it during a turn
+  /// only shifts the layer, so the text isn't painted again every frame.
+  Widget _pageAt(int chapter, int page) {
+    final l = _layouts[chapter]!;
+    final info = l.pages[page.clamp(0, l.pages.length - 1)];
+    return RepaintBoundary(
+      child: ColoredBox(
+        color: palette.background,
+        child: CustomPaint(
+          size: _content.size,
+          painter: PagePainter(
+            layout: l,
+            slices: info.slices,
+            palette: palette,
+            marks: _marks(chapter),
+            invertImages: s.invertImages,
+          ),
         ),
       ),
     );
+  }
+
+  Key _pageKey(int chapter, int page) =>
+      ValueKey('$_view-${doc.chapters[chapter].path}-$page');
+
+  Widget _pageView(ChapterLayout l) {
+    final page = _page.clamp(0, l.pages.length - 1);
+    final currentKey = _pageKey(_chapter, page);
+    final current = _pageAt(_chapter, page);
+    final peer = _peer;
+    final hasPeer = peer != null && _layouts[peer.$1] != null;
+    final peerKey = hasPeer ? _pageKey(peer.$1, peer.$2) : null;
+    final other = hasPeer ? _pageAt(peer.$1, peer.$2) : null;
+    final fade = s.animation == PageAnimation.fade && !_dragging;
+    final width = _content.width;
     return ClipRect(
-      child: AnimatedSwitcher(
-        duration: _animate ? const Duration(milliseconds: 220) : Duration.zero,
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) {
-          if (s.animation == PageAnimation.fade) {
-            return FadeTransition(opacity: animation, child: child);
+      child: AnimatedBuilder(
+        animation: _turn,
+        // The pages are built once per turn; each frame only moves them.
+        builder: (context, _) {
+          final o = _turn.value;
+          if (fade) {
+            return Stack(
+              children: [
+                if (other != null) KeyedSubtree(key: peerKey, child: other),
+                Opacity(
+                  key: currentKey,
+                  opacity: (1 - o.abs()).clamp(0.0, 1.0),
+                  child: current,
+                ),
+              ],
+            );
           }
-          final incoming = child.key == key;
-          final dir = _direction.toDouble();
-          return SlideTransition(
-            position: Tween(
-              begin: Offset(incoming ? dir : -dir, 0),
-              end: Offset.zero,
-            ).animate(animation),
-            child: child,
+          return Stack(
+            children: [
+              if (other != null)
+                Transform.translate(
+                  key: peerKey,
+                  offset: Offset((o + _peerSide) * width, 0),
+                  child: other,
+                ),
+              Transform.translate(
+                key: currentKey,
+                offset: Offset(o * width, 0),
+                child: current,
+              ),
+            ],
           );
         },
-        layoutBuilder: (current, previous) =>
-            Stack(children: [...previous, ?current]),
-        child: page,
       ),
     );
   }
@@ -1326,8 +1694,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   @override
   Widget build(BuildContext context) {
     if (_settings == null || _state == null) {
-      return const Scaffold(
-        body: Center(child: CupertinoActivityIndicator(radius: 14)),
+      final placeholder = widget.placeholder;
+      return Scaffold(
+        body: placeholder != null
+            ? SizedBox.expand(child: placeholder)
+            : const Center(child: CupertinoActivityIndicator(radius: 14)),
       );
     }
     final pal = palette;
@@ -1341,7 +1712,11 @@ class _ReaderScreenState extends State<ReaderScreen>
         child: PopScope(
           canPop: _selection == null,
           onPopInvokedWithResult: (popped, _) {
-            if (!popped) setState(() => _selection = null);
+            if (!popped) {
+              setState(() => _selection = null);
+            } else {
+              _snapshot();
+            }
           },
           child: Scaffold(
             key: _themed,
@@ -1391,7 +1766,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       _chapter,
       _scrollMode ? _offset : info?.start ?? _offset,
     );
-    return Stack(
+    final body = Stack(
       key: _area,
       children: [
         Positioned.fill(
@@ -1426,6 +1801,7 @@ class _ReaderScreenState extends State<ReaderScreen>
               onScaleStart: _scrollMode
                   ? null
                   : (d) {
+                      _dragging = false;
                       _pointers = d.pointerCount;
                       _swipe = Offset.zero;
                       _pinchBase = s.fontSize;
@@ -1434,6 +1810,10 @@ class _ReaderScreenState extends State<ReaderScreen>
                   ? null
                   : (d) {
                       _pointers = math.max(_pointers, d.pointerCount);
+                      if (_pointers >= 2 && _dragging) {
+                        // A second finger: put the page back, then pinch.
+                        _endDrag(0, cancel: true);
+                      }
                       if (_pointers >= 2 && s.pinch) {
                         setState(
                           () => _pinchSize = (_pinchBase! * d.scale)
@@ -1442,11 +1822,19 @@ class _ReaderScreenState extends State<ReaderScreen>
                         );
                       } else {
                         _swipe += d.focalPointDelta;
+                        if (_pointers == 1 && (_dragging || _dragTurns)) {
+                          _dragTo(_swipe);
+                        }
                       }
                     },
               onScaleEnd: _scrollMode
                   ? null
                   : (d) {
+                      if (_dragging) {
+                        _endDrag(d.velocity.pixelsPerSecond.dx);
+                        _pointers = 0;
+                        return;
+                      }
                       final size = _pinchSize;
                       if (size != null) {
                         setState(() => _pinchSize = null);
@@ -1584,6 +1972,18 @@ class _ReaderScreenState extends State<ReaderScreen>
           ),
         if (_selection != null && !_selecting) _selectionBar(live),
         if (_menu) ..._menus(live, chapterTitle),
+      ],
+    );
+    final placeholder = widget.placeholder;
+    if (l != null) _laidOut = true;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: RepaintBoundary(key: _shot, child: body),
+        ),
+        // The saved page or a skeleton until the first page is laid out.
+        if (!_laidOut && placeholder != null)
+          Positioned.fill(child: placeholder),
       ],
     );
   }
@@ -1801,15 +2201,20 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// below it near the top of the page), like the system menu on iPhone.
   Widget _selectionBar(EdgeInsets pad) {
     final text = _selectedText;
-    const menuHeight = 46.0;
+    final scaler = MediaQuery.textScalerOf(_ctx);
     final screen = MediaQuery.sizeOf(_ctx);
     final anchor = _selectionRect();
     // Holding a single word shows its definition above the actions.
     final word = s.holdToDefine ? Dictionary.lookupText(text, words: 1) : null;
-    final height =
-        menuHeight +
-        (word == null ? 0 : MediaQuery.textScalerOf(_ctx).scale(76));
     final width = math.min(440.0, screen.width - 24 - pad.left - pad.right);
+    // Every action fits on screen at once: a grid of tiles, four to a row
+    // on a phone, rather than a row to scroll through.
+    const actionCount = 7;
+    final columns = (width / 84).floor().clamp(3, actionCount);
+    final rows = (actionCount / columns).ceil();
+    final tileHeight = math.max(minTarget + 4, scaler.scale(13) * 1.3 + 34);
+    final menuHeight = rows * tileHeight + 8;
+    final height = menuHeight + (word == null ? 0 : scaler.scale(76));
     double? top, bottom;
     if (anchor == null) {
       bottom = pad.bottom + 40;
@@ -1820,36 +2225,56 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
     const ink = Color(0xFF2C2C2E);
     final foreground = palette.eink ? palette.text : Colors.white;
-    Widget action(String label, VoidCallback onTap) => TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        // Dark ink normally; on e-ink the menu is the page color.
-        foregroundColor: foreground,
-        minimumSize: const Size(minTarget, menuHeight),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        textStyle: TextStyles.subheadline.copyWith(fontWeight: FontWeight.w500),
-        shape: const RoundedRectangleBorder(),
+    final tileWidth = (width - 8) / columns;
+    Widget action(IconData icon, String label, VoidCallback onTap) => SizedBox(
+      width: tileWidth,
+      height: tileHeight,
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          // Dark ink normally; on e-ink the menu is the page color.
+          foregroundColor: foreground,
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          textStyle: TextStyles.caption1.copyWith(fontWeight: FontWeight.w500),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
-      child: Text(label),
     );
     final rule = palette.eink ? palette.text : Colors.white24;
-    Widget divider() => Container(width: .5, height: 22, color: rule);
     final actions = [
-      action('Copy', () {
+      action(CupertinoIcons.doc_on_doc, 'Copy', () {
         Clipboard.setData(ClipboardData(text: text));
         setState(() => _selection = null);
         _toast('Copied');
       }),
-      action('Highlight', () => _highlight()),
-      action('Note', () => _highlight(note: true)),
-      action('Look Up', () => _lookUp(text, 'dictionary')),
-      action('Translate', () => _lookUp(text, 'translate')),
-      action('Search', () {
+      action(Icons.border_color_outlined, 'Highlight', () => _highlight()),
+      action(CupertinoIcons.text_bubble, 'Note', () => _highlight(note: true)),
+      action(CupertinoIcons.book, 'Look Up', () => _lookUp(text, 'dictionary')),
+      action(Icons.translate, 'Translate', () => _lookUp(text, 'translate')),
+      action(CupertinoIcons.search, 'Search', () {
         setState(() => _selection = null);
         _search(initial: text);
       }),
-      action('Wikipedia', () => _lookUp(text, 'wikipedia')),
+      action(
+        CupertinoIcons.globe,
+        'Wikipedia',
+        () => _lookUp(text, 'wikipedia'),
+      ),
     ];
+    assert(actions.length == actionCount);
     return Positioned(
       left: 12 + pad.left,
       right: 12 + pad.right,
@@ -1893,25 +2318,13 @@ class _ReaderScreenState extends State<ReaderScreen>
                   ),
                   Container(width: width, height: .5, color: rule),
                 ],
-                SizedBox(
-                  width: word == null ? null : width,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minWidth: word == null ? 0 : width,
-                      ),
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (var i = 0; i < actions.length; i++) ...[
-                              if (i > 0) divider(),
-                              actions[i],
-                            ],
-                          ],
-                        ),
-                      ),
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: SizedBox(
+                    width: width - 8,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      children: actions,
                     ),
                   ),
                 ),

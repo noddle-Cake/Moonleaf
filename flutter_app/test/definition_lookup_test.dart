@@ -109,5 +109,17 @@ void main() {
     await setReadingNow('https://example.com/gone');
     await resume();
     expect(opened, [url]);
+
+    // The page shown over the app while reopening is always taken down.
+    await setReadingNow(url);
+    await tester.runAsync(prepareResume);
+    expect(reopening.value, url);
+    await resume();
+    expect(reopening.value, isNull);
+    await setReadingNow('https://example.com/gone');
+    await tester.runAsync(prepareResume);
+    expect(reopening.value, 'https://example.com/gone');
+    await resume();
+    expect(reopening.value, isNull);
   });
 }

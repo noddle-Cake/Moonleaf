@@ -12,6 +12,7 @@ import '../reader/book_files.dart';
 import '../reader/epub_document.dart';
 import '../reader/reader_screen.dart';
 import '../reader/reader_settings.dart';
+import '../reader/reader_snapshot.dart';
 import 'chapter_store.dart';
 import 'downloads.dart';
 import 'library_store.dart';
@@ -48,6 +49,23 @@ String bookFingerprint(List<int> bytes) {
 /// can reopen it if it was closed mid-read.
 const _readingKey = 'moonleaf_reading_now';
 
+/// The book the app is about to reopen. Until the reader is on screen, the
+/// app shows that book's last page over everything (see [ReaderPlaceholder]),
+/// so a relaunch goes straight from the splash screen to the page.
+final reopening = ValueNotifier<String?>(null);
+
+/// Run before the first frame: finds the book that was open when the app
+/// closed and loads its last page, so the first frame can show it.
+Future<void> prepareResume() async {
+  if (!persistentBooks) return;
+  try {
+    final id = (await SharedPreferences.getInstance()).getString(_readingKey);
+    if (id == null) return;
+    await ReaderPlaceholder.prepare(id);
+    reopening.value = id;
+  } catch (_) {}
+}
+
 /// Reopens the book that was open in the reader when the app last closed.
 Future<void> resumeReading(
   BuildContext context,
@@ -55,18 +73,33 @@ Future<void> resumeReading(
   DownloadManager? downloads,
   @visibleForTesting Future<void> Function(LibraryNovel novel)? open,
 }) async {
+  void shown() => reopening.value = null;
   // Books don't outlive the browser tab on the web.
-  if (!persistentBooks) return;
+  if (!persistentBooks) return shown();
   final String? id;
   try {
     id = (await SharedPreferences.getInstance()).getString(_readingKey);
   } catch (_) {
-    return;
+    return shown();
   }
   final novel = id == null ? null : store.find(id);
-  if (novel?.epub == null || !context.mounted) return;
-  if (open != null) return open(novel!);
-  await readNovel(context, store, novel!, downloads: downloads);
+  if (novel?.epub == null || !context.mounted) return shown();
+  if (open != null) {
+    shown();
+    return open(novel!);
+  }
+  try {
+    await readNovel(
+      context,
+      store,
+      novel!,
+      downloads: downloads,
+      instant: true,
+      onShown: shown,
+    );
+  } finally {
+    shown();
+  }
 }
 
 @visibleForTesting
@@ -91,20 +124,13 @@ Future<void> readNovel(
   int? chapter,
   int? offset,
   DownloadManager? downloads,
+  bool instant = false,
+  VoidCallback? onShown,
 }) async {
   final key = novel.epub;
   if (key == null) return;
-  final bytes = await readBook(key);
-  if (!context.mounted) return;
-  if (bytes == null) {
-    _say(
-      context,
-      persistentBooks
-          ? 'This book is missing from the device. Create the EPUB again to read it.'
-          : 'Books are kept only until the browser tab closes. Create the EPUB again to read it.',
-    );
-    return;
-  }
+  // Read while the reader opens, rather than before.
+  final bytes = readBook(key);
   // Saved while the book opens, rather than before.
   unawaited(store.opened(novel.url).catchError((Object _) {}));
   // While the book downloads, the reader shows chapters as they arrive.
@@ -119,6 +145,11 @@ Future<void> readNovel(
       context,
       bookId: novel.url,
       bytes: bytes,
+      instant: instant,
+      onShown: onShown,
+      missing: persistentBooks
+          ? 'This book is missing from the device. Create the EPUB again to read it.'
+          : 'Books are kept only until the browser tab closes. Create the EPUB again to read it.',
       ereaderApp: ereaderAppearance(store),
       chapter: chapter,
       offset: offset,

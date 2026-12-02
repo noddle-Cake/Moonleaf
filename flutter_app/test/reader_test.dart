@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
@@ -13,6 +14,7 @@ import 'package:novel_to_epub/reader/epub_document.dart';
 import 'package:novel_to_epub/reader/reader_screen.dart';
 import 'package:novel_to_epub/reader/reader_device.dart';
 import 'package:novel_to_epub/reader/reader_settings.dart';
+import 'package:novel_to_epub/reader/reader_snapshot.dart';
 import 'package:novel_to_epub/reader/typesetter.dart';
 import 'package:novel_to_epub/theme.dart';
 import 'package:novel_to_epub/speech/speech.dart';
@@ -294,6 +296,180 @@ void main() {
       await tester.pumpAndSettle();
       return settings;
     }
+
+    String pageLabel(WidgetTester tester) => tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => t.data ?? '')
+        .firstWhere((t) => RegExp(r'^\d+ / \d+').hasMatch(t));
+    final pages = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is PagePainter,
+    );
+
+    testWidgets('pages follow a drag and turn when let go far enough', (
+      tester,
+    ) async {
+      await open(tester, extra: {'animation': 'slide'});
+      final first = pageLabel(tester);
+      expect(pages, findsOneWidget);
+
+      // Mid-drag the next page is drawn beside the current one.
+      final gesture = await tester.startGesture(const Offset(300, 420));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(-12, 0));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(pages, findsNWidgets(2));
+      // A short, slow drag springs back.
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(pageLabel(tester), first);
+      expect(pages, findsOneWidget);
+
+      // Pulled most of the way, the page turns.
+      await tester.timedDragFrom(
+        const Offset(360, 420),
+        const Offset(-260, 0),
+        const Duration(milliseconds: 700),
+      );
+      await tester.pumpAndSettle();
+      expect(pageLabel(tester), isNot(first));
+      expect(pages, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('e-ink pages turn on release without following the finger', (
+      tester,
+    ) async {
+      await open(tester, extra: {'animation': 'slide', 'eink': true});
+      final first = pageLabel(tester);
+      final gesture = await tester.startGesture(const Offset(340, 420));
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(-25, 0));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(pages, findsOneWidget);
+      await gesture.up();
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(pageLabel(tester), isNot(first));
+    });
+
+    testWidgets('holding text shows every action without scrolling', (
+      tester,
+    ) async {
+      await open(tester);
+      for (var i = 0; i < 2; i++) {
+        await tester.tapAt(const Offset(370, 420));
+        await tester.runAsync(
+          () => Future.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.longPressAt(const Offset(120, 300));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      final screen = Offset.zero & const Size(390, 844);
+      for (final label in [
+        'Copy',
+        'Highlight',
+        'Note',
+        'Look Up',
+        'Translate',
+        'Search',
+        'Wikipedia',
+      ]) {
+        final text = find.text(label);
+        expect(text, findsOneWidget, reason: label);
+        expect(
+          find.ancestor(of: text, matching: find.byType(Scrollable)),
+          findsNothing,
+          reason: label,
+        );
+        final box = tester.getRect(text);
+        expect(screen.contains(box.topLeft), isTrue, reason: label);
+        expect(screen.contains(box.bottomRight), isTrue, reason: label);
+      }
+    });
+
+    testWidgets('a book shows a placeholder page while it opens', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final bytes = Completer<Uint8List?>();
+      final book = sampleBook();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: novelTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  openReader(context, bookId: 'slow-book', bytes: bytes.future),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReaderPlaceholder), findsOneWidget);
+      expect(find.bySemanticsLabel('Opening the book'), findsOneWidget);
+      expect(pages, findsNothing);
+
+      bytes.complete(book);
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(pages, findsOneWidget);
+      expect(find.byType(ReaderPlaceholder), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a missing book closes the reader with a message', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: novelTheme(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => openReader(
+                  context,
+                  bookId: 'gone',
+                  bytes: Future.value(null),
+                  missing: 'Gone missing.',
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Gone missing.'), findsOneWidget);
+      expect(find.byType(ReaderPlaceholder), findsNothing);
+      expect(find.text('Open'), findsOneWidget);
+    });
 
     testWidgets('turns pages, opens menus and remembers position', (
       tester,
