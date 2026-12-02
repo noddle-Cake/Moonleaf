@@ -3,8 +3,8 @@ import binascii
 import os
 import re
 from contextlib import asynccontextmanager
-from urllib.parse import quote
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 from fastapi import FastAPI, HTTPException
@@ -82,7 +82,7 @@ def create_app(service_factory=ExtractionService):
                 raise HTTPException(422, "Invalid cover encoding.") from exc
             if len(cover) > MAX_COVER_BYTES:
                 raise HTTPException(413, "Cover images must be at most 8 MB.")
-            if not (cover.startswith(b'\xff\xd8\xff') or cover.startswith(b'\x89PNG\r\n\x1a\n')):
+            if not cover.startswith((b'\xff\xd8\xff', b'\x89PNG\r\n\x1a\n')):
                 raise HTTPException(422, "Choose a JPEG or PNG cover image.")
         try:
             job_id = app.state.jobs.start({

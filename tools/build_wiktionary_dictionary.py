@@ -104,9 +104,7 @@ def build(source: str, out: str) -> None:
                 if (key, word, pos, gloss) in seen:
                     continue
                 seen.add((key, word, pos, gloss))
-                entries[key].append(
-                    "\t".join((key, word, pos, gloss, example, lemma))
-                )
+                entries[key].append(f"{key}\t{word}\t{pos}\t{gloss}\t{example}\t{lemma}")
             if n % 200000 == 0:
                 print(f"read {n} entries, {len(entries)} words", file=sys.stderr)
     seen.clear()

@@ -1,7 +1,7 @@
 """Regenerate the code-drawn book icon without imaging dependencies."""
-from pathlib import Path
 import struct
 import zlib
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / 'flutter_app'
 

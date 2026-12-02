@@ -1,13 +1,13 @@
+from io import BytesIO
 from threading import Event
 from time import monotonic, sleep
 from zipfile import ZipFile
-from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
 
-from api.main import create_app
 from api.jobs import JobStore
+from api.main import create_app
 from services.epub_builder import EpubBuilder
 from services.extraction import ExtractionCancelled, ExtractionService
 
