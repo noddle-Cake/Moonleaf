@@ -1,3 +1,4 @@
 ## What’s new
 
-- The status bar shows the page in the chapter again ("5 / 13"). To see the page in the whole book ("12 / 363"), turn on "Page in book" in Themes & Settings > Customize > Status.
+- Read Aloud turns the page as soon as the voice reaches the next page, even mid-sentence.
+- While reading aloud, the volume buttons set the volume.
