@@ -177,6 +177,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  /// Whether a tap on [novel] resumes reading rather than showing Details.
+  bool _resumes(LibraryNovel novel) {
+    final read = novel.progress ?? 0;
+    return novel.epub != null && read > .001 && read < .999;
+  }
+
+  /// A tap on a book: back into it when it's partly read, otherwise its
+  /// Details (also on long-press, under Show Details).
+  Future<void> _tap(LibraryNovel novel) => _resumes(novel)
+      ? readNovel(context, store, novel, downloads: widget.downloads)
+      : _open(novel);
+
   Future<void> _open(LibraryNovel novel) async {
     await _save(store.opened(novel.url));
     if (!mounted) return;
@@ -368,7 +380,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final p = Palette.of(context);
     return InkWell(
       key: ValueKey('row-${novel.url}'),
-      onTap: () => _open(novel),
+      onTap: () => _tap(novel),
       onLongPress: () => _actions(novel),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
