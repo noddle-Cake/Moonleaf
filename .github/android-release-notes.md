@@ -1,13 +1,11 @@
 ## What’s new
 
-- Back closes what's open first: in the reader, Back now closes the menu or stops reading aloud before it closes the book.
-- Tapping a book you're partway through opens it at your page. Details are a long-press away (Show Details).
-- Opening a chapter from a book's Details page offers "Back to where you were", so your place is never lost.
-- Go to Page lands on the page you typed. It used to land early (page 30 went to 21).
-- Shelves follow your reading: a book moves to Reading when you open it and to Completed when you finish it. If you pick a shelf yourself, it stays there. Books you'd already started move to Reading once.
-- The Reading tab lists the same books as the Reading and Completed shelves.
-- Standard Ebooks dashes no longer get a stray space ("war—but", not "war —but").
-- The footer's page item is now called "Page in book", which is what it shows.
-- My Words has its own icon, so the bookmark only means a bookmark. The read-aloud Voice button is now a waveform.
-- Checking for new chapters skips finished books such as Standard Ebooks, shows what a download is doing instead of "0 chapters", and lists only books that actually gained chapters. Chapter counts match the book's page.
-- Screen readers can use the tab bar, theme swatches and the search clear button, and sliders announce their values.
+- Create an EPUB: "Find book details" clears the red errors for the fields it fills in. Opening it from a book is titled "Customize EPUB".
+- Books start where the text does, not on the title page. The front matter is a page back.
+- A book's chapter list is in book order, first chapter on top. Flip it with the sort button and Moonleaf remembers.
+- Chapter subtitles are centred under the chapter number, like the book prints them.
+- "Back to where you were" sits below the text instead of over the last line.
+- Dragging the progress slider names the place in the bar ("54% · XVI: The Exodus from London") instead of a bubble over the text.
+- Pages have a gap between them while you slide from one to the next.
+- Grid covers are all the same 2:3 size, so titles line up.
+- The Search tab is now Browse. It lists the sources and still finds books in your library.
