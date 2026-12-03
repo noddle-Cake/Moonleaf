@@ -362,6 +362,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(pages, findsNWidgets(2));
+      // With a gutter between them: the pages sit more than a page apart.
+      final [a, b] = [
+        for (final e in pages.evaluate())
+          tester.getTopLeft(find.byWidget(e.widget)).dx,
+      ];
+      final pageWidth = tester.getSize(pages.first).width;
+      expect((a - b).abs(), greaterThanOrEqualTo(pageWidth + 24));
       // A short, slow drag springs back.
       await gesture.up();
       await tester.pumpAndSettle();

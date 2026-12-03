@@ -778,7 +778,7 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// Moves the page with a horizontal drag, revealing its neighbor.
   void _dragTo(Offset swipe) {
-    final width = _content.width;
+    final width = _pagePitch;
     if (width <= 0) return;
     if (!_dragging) {
       if (swipe.dx.abs() < 12 || swipe.dx.abs() < swipe.dy.abs() * 1.2) {
@@ -1544,6 +1544,11 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
   }
 
+  /// How far apart neighboring pages sit while sliding: a page plus the
+  /// side margins, so the two pages' text never runs together mid-drag.
+  double get _pagePitch =>
+      _content.width <= 0 ? 0 : _content.width + math.max(24, s.marginSide * 2);
+
   Key _pageKey(int chapter, int page) =>
       ValueKey('$_view-${doc.chapters[chapter].path}-$page');
 
@@ -1556,7 +1561,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final peerKey = hasPeer ? _pageKey(peer.$1, peer.$2) : null;
     final other = hasPeer ? _pageAt(peer.$1, peer.$2) : null;
     final fade = s.animation == PageAnimation.fade && !_dragging;
-    final width = _content.width;
+    final width = _pagePitch;
     return ClipRect(
       child: AnimatedBuilder(
         animation: _turn,
