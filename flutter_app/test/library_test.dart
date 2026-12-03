@@ -389,12 +389,19 @@ void main() {
     expect(find.text('3 Chapters'), findsOneWidget);
     expect(find.text('Resume'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Reading'), findsOneWidget);
-    // Newest first, like Mihon; the sort button flips it.
+    // The book's own order; the sort button flips it, and the choice is
+    // remembered.
     double y(String t) => tester.getTopLeft(find.text(t)).dy;
-    expect(y('Chapter 3: Night Ferry'), lessThan(y('Chapter 1: Prologue')));
-    await tester.tap(find.byTooltip('Show oldest first'));
-    await tester.pumpAndSettle();
     expect(y('Chapter 1: Prologue'), lessThan(y('Chapter 3: Night Ferry')));
+    await tester.tap(find.byTooltip('Show newest first'));
+    await tester.pumpAndSettle();
+    expect(y('Chapter 3: Night Ferry'), lessThan(y('Chapter 1: Prologue')));
+    expect(
+      (await SharedPreferences.getInstance()).getBool(
+        'moonleaf_chapters_newest_first',
+      ),
+      isTrue,
+    );
     await tester.tap(find.text('Chapter 3: Night Ferry'));
     await tester.tap(find.text('Resume'));
     await tester.pumpAndSettle();
