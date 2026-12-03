@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:novel_to_epub/library/library_screen.dart';
 import 'package:novel_to_epub/library/library_store.dart';
+import 'package:novel_to_epub/library/novel_cover.dart';
 import 'package:novel_to_epub/reader/epub_document.dart';
 import 'package:novel_to_epub/reader/reader_settings.dart';
 import 'package:novel_to_epub/library/novel_detail_screen.dart';
@@ -282,6 +283,31 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('grid covers share one 2:3 size whatever the title', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = LibraryStore(
+      novels: [
+        fixture('Short'),
+        fixture('A Much Longer Title That Needs Two Lines Here'),
+      ],
+    );
+    await tester.pumpWidget(NovelApp(store: store));
+    await tester.pumpAndSettle();
+    final sizes = [
+      for (final e in find.byType(NovelCover).evaluate())
+        tester.getSize(find.byWidget(e.widget)),
+    ];
+    expect(sizes, hasLength(2));
+    expect(sizes.first, sizes.last);
+    expect(sizes.first.height / sizes.first.width, closeTo(1.5, .01));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('tapping a book in progress resumes it; others show Details', (
     tester,
