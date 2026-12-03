@@ -884,7 +884,7 @@ void main() {
       final sepia = find.bySemanticsLabel('Sepia theme');
       expect(
         tester.getSemantics(sepia),
-        containsSemantics(isButton: true, hasTapAction: true),
+        isSemantics(isButton: true, hasTapAction: true),
       );
       tester.semantics.tap(find.semantics.byLabel('Sepia theme'));
       await tester.pumpAndSettle();

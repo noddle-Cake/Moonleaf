@@ -105,7 +105,7 @@ void main() {
     for (final tab in ['Library', 'Updates', 'Reading', 'Settings', 'Search']) {
       expect(
         tester.getSemantics(find.bySemanticsLabel(tab).last),
-        containsSemantics(label: tab, isButton: true, hasTapAction: true),
+        isSemantics(label: tab, isButton: true, hasTapAction: true),
         reason: tab,
       );
     }
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.getSemantics(find.bySemanticsLabel('Clear search')),
-      containsSemantics(hasTapAction: true),
+      isSemantics(hasTapAction: true),
     );
     semantics.dispose();
   });
