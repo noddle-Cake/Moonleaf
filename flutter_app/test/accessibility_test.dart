@@ -104,7 +104,10 @@ void main() {
     final store = LibraryStore(novels: [novel()]);
     await tester.pumpWidget(NovelApp(store: store, autoDownload: false));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey(novel().url)));
+    // The book is partly read, so Details is on long-press.
+    await tester.longPress(find.byKey(ValueKey(novel().url)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Details'));
     // With Reduce Motion the details page appears without a slide.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));

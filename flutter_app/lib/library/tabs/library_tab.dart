@@ -164,10 +164,10 @@ extension _LibraryTab on _LibraryScreenState {
     final status = widget.downloads?.statusOf(novel.url);
     return Semantics(
       button: true,
-      label: 'Open ${novel.title}',
+      label: '${_resumes(novel) ? 'Resume' : 'Open'} ${novel.title}',
       child: GestureDetector(
         key: ValueKey(novel.url),
-        onTap: () => _open(novel),
+        onTap: () => _tap(novel),
         onLongPress: () => _actions(novel),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

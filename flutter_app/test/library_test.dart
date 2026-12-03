@@ -283,6 +283,34 @@ void main() {
     },
   );
 
+  testWidgets('tapping a book in progress resumes it; others show Details', (
+    tester,
+  ) async {
+    final started = fixture('Started')
+        .copyWith(epub: 'started.epub', progress: .4);
+    final fresh = fixture('Fresh').copyWith(epub: 'fresh.epub');
+    final store = LibraryStore(novels: [started, fresh]);
+    await tester.pumpWidget(NovelApp(store: store));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('^Resume Started')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Open Fresh')), findsOneWidget);
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    await tester.tap(find.byKey(ValueKey(started.url)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    // The reader opened (it waits on the book file, which the test lacks).
+    expect(find.byType(NovelDetailScreen), findsNothing);
+    expect(navigator.canPop(), isTrue);
+    navigator.pop();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byKey(ValueKey(fresh.url)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(NovelDetailScreen), findsOneWidget);
+  });
+
   testWidgets('kept EPUBs show reading progress and open the reader', (
     tester,
   ) async {
