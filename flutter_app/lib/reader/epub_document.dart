@@ -140,6 +140,11 @@ class EpubDocument {
   final List<TocEntry> toc;
   final Map<String, ArchiveFile> _files;
   final String? coverPath;
+
+  /// The chapter where the book's text begins, after front matter such as
+  /// the title page, imprint and dedication: the EPUB's "bodymatter"
+  /// landmark (or the older guide's "text" reference), else the first.
+  int bodyStart = 0;
   late final List<int> chapterStarts = () {
     final starts = <int>[];
     var total = 0;
@@ -354,6 +359,32 @@ class EpubDocument {
 
         final list = toc?.querySelector('ol');
         if (list != null) walk(list, 0);
+        final body = root
+            .querySelectorAll('nav')
+            .where((n) => n.attributes['epub:type'] == 'landmarks')
+            .expand((n) => n.querySelectorAll('a'))
+            .where(
+              (a) => (a.attributes['epub:type'] ?? '')
+                  .split(' ')
+                  .contains('bodymatter'),
+            )
+            .firstOrNull
+            ?.attributes['href'];
+        if (body != null) {
+          document.bodyStart = document.resolve(path, body)?.$1 ?? 0;
+        }
+      }
+    }
+    if (document.bodyStart == 0) {
+      final text = opf.descendantElements
+          .where(
+            (e) =>
+                e.localName == 'reference' && e.getAttribute('type') == 'text',
+          )
+          .firstOrNull
+          ?.getAttribute('href');
+      if (text != null) {
+        document.bodyStart = document.resolve(opfPath, text)?.$1 ?? 0;
       }
     }
     if (document.toc.isEmpty && ncx != null) {
