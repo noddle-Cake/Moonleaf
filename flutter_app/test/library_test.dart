@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,6 +76,66 @@ void main() {
       expect((await LibraryStore.load()).novels, isEmpty);
     },
   );
+  test('shelves follow reading unless the reader picks one', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await LibraryStore.load();
+    addTearDown(store.dispose);
+    await store.add(
+      'https://roliascan.com/manga/a',
+      const BookMetadata(title: 'A'),
+    );
+    await store.add(
+      'https://roliascan.com/manga/b',
+      const BookMetadata(title: 'B'),
+    );
+    final [a, b] = [for (final n in store.novels) n.url];
+    String shelf(String url) => store.find(url)!.shelf;
+    expect(shelf(a), 'Plan to read');
+    // Looking at its Details isn't reading it.
+    await store.opened(a);
+    expect(shelf(a), 'Plan to read');
+    await store.opened(a, reading: true);
+    expect(shelf(a), 'Reading');
+    await store.setProgress(a, .5);
+    expect(shelf(a), 'Reading');
+    await store.setProgress(a, 1);
+    expect(shelf(a), 'Completed');
+    // Picked by hand: reading no longer moves it.
+    await store.setShelf(b, 'Completed');
+    await store.opened(b, reading: true);
+    await store.setProgress(b, .3);
+    expect(shelf(b), 'Completed');
+    final reloaded = await LibraryStore.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.find(b)!.shelfByHand, isTrue);
+    expect(reloaded.find(a)!.shelfByHand, isFalse);
+  });
+
+  test('books read before automatic shelves move once on load', () async {
+    final old = [
+      fixture('Started').copyWith(progress: .72, openedAt: DateTime(2026)),
+      fixture('Finished').copyWith(progress: 1, openedAt: DateTime(2026)),
+      fixture('Untouched'),
+    ];
+    SharedPreferences.setMockInitialValues({
+      LibraryStore.storageKey: jsonEncode({
+        'novels': [for (final n in old) n.toJson()],
+      }),
+    });
+    final store = await LibraryStore.load();
+    addTearDown(store.dispose);
+    expect(
+      [for (final n in store.novels) n.shelf],
+      ['Reading', 'Completed', 'Plan to read'],
+    );
+    // Saved, and stored without the hand-set flag.
+    final saved = (await SharedPreferences.getInstance()).getString(
+      LibraryStore.storageKey,
+    )!;
+    expect(saved, contains('"shelf":"Reading"'));
+    expect(saved, isNot(contains('shelfByHand')));
+  });
+
   testWidgets('add from source, open detail, change shelf and see history', (
     tester,
   ) async {
@@ -121,7 +183,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reading').last);
     await tester.pumpAndSettle();
-    expect(find.text('Recently Opened'), findsOneWidget);
+    // Moved to Reading by hand: the Reading tab lists it with that shelf.
+    expect(find.text('Continue Reading'), findsOneWidget);
     expect(find.text('A Sample Novel'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -237,8 +300,10 @@ void main() {
     );
     final url = store.novels.single.url;
     expect(url, 'https://www.royalroad.com/fiction/1/sample');
-    expect(store.novels.single.shelf, 'Reading');
+    // Not opened yet: it waits on Plan to read until reading starts.
+    expect(store.novels.single.shelf, 'Plan to read');
     await store.setProgress(url, .4);
+    expect(store.novels.single.shelf, 'Reading');
     final reloaded = await LibraryStore.load();
     expect(reloaded.novels.single.epub, 'web-sample.epub');
     expect(reloaded.novels.single.progress, .4);
