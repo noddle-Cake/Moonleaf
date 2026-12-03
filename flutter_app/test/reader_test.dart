@@ -97,6 +97,54 @@ void main() {
     expect(doc.progressOf(c, o), closeTo(.5, .01));
   });
 
+  Uint8List frontMatterBook({bool landmarks = true}) {
+    final archive = Archive();
+    void add(String name, String text) {
+      final data = utf8.encode(text);
+      archive.addFile(ArchiveFile(name, data.length, data));
+    }
+
+    String page(String text) =>
+        '<?xml version="1.0"?><html><head><title>Classic</title></head>'
+        '<body>$text</body></html>';
+    add(
+      'META-INF/container.xml',
+      '<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>',
+    );
+    add(
+      'OEBPS/book.opf',
+      '<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>'
+          '<dc:title>Classic</dc:title></metadata><manifest>'
+          '<item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>'
+          '<item id="t" href="title.xhtml" media-type="application/xhtml+xml"/>'
+          '<item id="i" href="imprint.xhtml" media-type="application/xhtml+xml"/>'
+          '<item id="c" href="chapter-1.xhtml" media-type="application/xhtml+xml"/>'
+          '</manifest><spine><itemref idref="t"/><itemref idref="i"/>'
+          '<itemref idref="c"/></spine></package>',
+    );
+    add(
+      'OEBPS/nav.xhtml',
+      page(
+        '<nav epub:type="toc"><ol><li><a href="title.xhtml">Titlepage</a></li>'
+        '<li><a href="imprint.xhtml">Imprint</a></li>'
+        '<li><a href="chapter-1.xhtml">I</a></li></ol></nav>'
+        '${landmarks ? '<nav epub:type="landmarks"><ol>'
+                  '<li><a href="title.xhtml" epub:type="frontmatter">Front</a></li>'
+                  '<li><a href="chapter-1.xhtml" epub:type="bodymatter">Classic</a></li>'
+                  '</ol></nav>' : ''}',
+      ),
+    );
+    add('OEBPS/title.xhtml', page('<h1>Classic</h1>'));
+    add('OEBPS/imprint.xhtml', page('<p>An imprint.</p>'));
+    add('OEBPS/chapter-1.xhtml', page('<h2>I</h2><p>It began.</p>'));
+    return Uint8List.fromList(ZipEncoder().encode(archive));
+  }
+
+  test('finds where the text begins after the front matter', () {
+    expect(EpubDocument.parse(frontMatterBook()).bodyStart, 2);
+    expect(EpubDocument.parse(frontMatterBook(landmarks: false)).bodyStart, 0);
+  });
+
   test('reads EPUB 2 packages with an NCX table of contents', () {
     final archive = Archive();
     void add(String name, String text) {
@@ -901,6 +949,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.palette, 'sepia');
       semantics.dispose();
+    });
+
+    testWidgets('a new book opens where its text begins', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: novelTheme(Brightness.light),
+          home: ReaderScreen(
+            bookId: 'classic',
+            document: EpubDocument.parse(frontMatterBook()),
+            settings: ReaderSettings({
+              'animation': 'none',
+              'fullscreen': false,
+            }),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(pageLabel(tester), '3 / 3');
     });
 
     testWidgets('search finds text across chapters', (tester) async {

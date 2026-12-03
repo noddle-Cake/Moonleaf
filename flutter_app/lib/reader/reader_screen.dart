@@ -461,11 +461,13 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (!mounted) return;
     // Follow chapters added before the saved place since it was saved.
     if (state.follow([for (final c in doc.chapters) c.path])) state.save();
+    // A book never opened starts where its text does, after the front
+    // matter (which is a page back).
+    final fresh = state.untouched;
     state.started ??= DateTime.now();
-    final chapter = (widget.initialChapter ?? state.chapter).clamp(
-      0,
-      doc.chapters.length - 1,
-    );
+    final chapter =
+        (widget.initialChapter ?? (fresh ? doc.bodyStart : state.chapter))
+            .clamp(0, doc.chapters.length - 1);
     PageSnapshot.lastSettings = settings;
     final offset = widget.initialChapter != null
         ? widget.initialOffset ?? 0
