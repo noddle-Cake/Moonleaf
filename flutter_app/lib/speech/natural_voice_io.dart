@@ -171,7 +171,10 @@ class NaturalSpeech extends SpeechEngine {
   final _player = AudioPlayer();
   final _ready = <String, Future<String>>{};
   Completer<bool>? _done;
-  StreamSubscription<void>? _completion;
+  StreamSubscription<void>? _completion, _position;
+
+  /// The length of the text playing, for [onSpoken].
+  int _length = 0;
   int _files = 0;
 
   static _Worker? _worker;
@@ -216,6 +219,15 @@ class NaturalSpeech extends SpeechEngine {
     }
     if (done != _done) return false;
     _completion ??= _player.onPlayerComplete.listen((_) => _finish(true));
+    // The voice says nothing of words, so how far it has got is estimated
+    // from how far the audio has played.
+    _position ??= _player.onPositionChanged.listen((at) async {
+      final total = await _player.getDuration();
+      if (_done == null || total == null || total.inMilliseconds <= 0) return;
+      final part = at.inMilliseconds / total.inMilliseconds;
+      onSpoken?.call((part.clamp(0.0, 1.0) * _length).floor());
+    });
+    _length = text.length;
     await _player.play(DeviceFileSource(path));
     return done.future;
   }
@@ -236,6 +248,7 @@ class NaturalSpeech extends SpeechEngine {
   Future<void> dispose() async {
     await stop();
     await _completion?.cancel();
+    await _position?.cancel();
     await _player.dispose();
   }
 }

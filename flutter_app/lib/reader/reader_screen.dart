@@ -1271,6 +1271,12 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
       return KeyEventResult.ignored;
     }
+    // While reading aloud the volume buttons are for the volume.
+    if (_aloud != null &&
+        (key == LogicalKeyboardKey.audioVolumeUp ||
+            key == LogicalKeyboardKey.audioVolumeDown)) {
+      return KeyEventResult.ignored;
+    }
     // Handled keys are consumed, so volume buttons don't change the volume.
     return _act(s.actionFor(key))
         ? KeyEventResult.handled
@@ -1294,10 +1300,12 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// On Android the volume buttons are taken before Flutter sees them (see
   /// MainActivity), while the reader is the top screen and they turn pages.
   void _syncVolume({bool force = false}) {
+    // While reading aloud the buttons are for the volume.
     final on =
         mounted &&
         _settings != null &&
         s.volumeKeys &&
+        _aloud == null &&
         ModalRoute.isCurrentOf(context) != false;
     ReaderDevice.volumePages(this, on: on, onVolume: _volume, force: force);
   }
@@ -2420,6 +2428,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       ),
     );
     aloud.addListener(_aloudChanged);
+    aloud.spokenTo.addListener(_aloudSpoke);
     _aloudNote = ReadAloudNotification(
       onButton: (button) => switch (button) {
         'play' => _aloud?.play(),
@@ -2430,6 +2439,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       },
     );
     setState(() => _aloud = aloud);
+    _syncVolume();
     final info = _scrollMode ? null : _pageInfo;
     aloud.start(_chapter, info?.start ?? _offset);
   }
@@ -2460,15 +2470,32 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {});
   }
 
+  /// A sentence that runs onto the next page: turns the page when the
+  /// voice gets there, if the page it started on is the one showing.
+  void _aloudSpoke() {
+    final aloud = _aloud;
+    final at = aloud?.current;
+    final to = aloud?.spokenTo.value;
+    if (at == null || to == null || !mounted || _scrollMode) return;
+    if (_selection != null || at.chapter != _chapter) return;
+    final info = _pageInfo;
+    if (info == null) return;
+    if (at.start < info.end && to >= info.end && to < at.end) {
+      _goTo(at.chapter, to, remember: false);
+    }
+  }
+
   void _stopAloud({bool rebuild = true}) {
     final aloud = _aloud;
     if (aloud == null) return;
     aloud.removeListener(_aloudChanged);
+    aloud.spokenTo.removeListener(_aloudSpoke);
     aloud.dispose();
     _aloudNote?.dispose();
     _aloudNote = null;
     _followed = null;
     _aloud = null;
+    _syncVolume();
     if (rebuild && mounted) setState(() {});
   }
 

@@ -10,6 +10,8 @@ class SystemSpeech extends SpeechEngine {
     _tts.setCompletionHandler(() => _finish(true));
     _tts.setCancelHandler(() => _finish(false));
     _tts.setPauseHandler(() => _finish(false));
+    // Android (8+) and Apple report each word as it's spoken.
+    _tts.setProgressHandler((_, start, _, _) => onSpoken?.call(start));
     _tts.setErrorHandler((message) {
       final done = _done;
       _done = null;

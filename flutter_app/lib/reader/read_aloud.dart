@@ -34,6 +34,11 @@ class ReadAloud extends ChangeNotifier {
 
   bool get playing => _playing;
 
+  /// Where in the chapter the voice has got to, within [current], as the
+  /// voice reports it; null until it does. Changes word by word, so it is
+  /// kept apart from the sentence-by-sentence notifications.
+  final spokenTo = ValueNotifier<int?>(null);
+
   /// The sentence being read (or that will be read on resume).
   Spoken? get current {
     if (_index >= _sentences.length) return null;
@@ -141,6 +146,11 @@ class ReadAloud extends ChangeNotifier {
         final voice = await engine();
         if (run != _run) return;
         if (next != null) voice.prepare(next);
+        final start = current!.start;
+        spokenTo.value = null;
+        voice.onSpoken = (offset) {
+          if (run == _run) spokenTo.value = start + offset;
+        };
         final finished = await voice.speak(text);
         if (run != _run) return;
         if (!finished) {
@@ -183,6 +193,7 @@ class ReadAloud extends ChangeNotifier {
     _playing = false;
     _run++;
     unawaited(engine().then((e) => e.stop()).catchError((Object _) {}));
+    spokenTo.dispose();
     super.dispose();
   }
 }

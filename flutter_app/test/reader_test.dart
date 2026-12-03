@@ -746,6 +746,107 @@ void main() {
       expect(find.byKey(const Key('definition-preview')), findsNothing);
     });
 
+    testWidgets(
+      'reading aloud turns the page mid-sentence, and leaves the volume buttons',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        ReaderDevice.reset();
+        final calls = <(String, Object?)>[];
+        const channel = MethodChannel('moonleaf/reader');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            calls.add((call.method, call.arguments));
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          );
+          ReaderDevice.reset();
+        });
+        Object? last(String method) =>
+            calls.lastWhere((c) => c.$1 == method).$2;
+        // One sentence several pages long.
+        final words = List.filled(900, 'lantern').join(' ');
+        final doc = EpubDocument.parse(
+          buildEpub(
+            EpubBook('Long', 'A. Writer', [
+              NovelChapter(
+                'Chapter 1',
+                '<p>$words.</p>',
+                Uri.parse('https://example.com/1'),
+                null,
+              ),
+            ], null),
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: novelTheme(Brightness.light),
+            home: ReaderScreen(
+              bookId: 'long',
+              document: doc,
+              initialChapter: doc.chapters.length - 1,
+              settings: ReaderSettings({
+                'animation': 'none',
+                'fullscreen': false,
+              }),
+            ),
+          ),
+        );
+        Future<void> settle() async {
+          await tester.runAsync(
+            () => Future.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await settle();
+        expect(last('volumePages'), isTrue);
+        await tester.tapAt(const Offset(195, 40));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Read aloud'));
+        await settle();
+        expect(last('volumePages'), isFalse);
+        while (!voice.spoken.last.startsWith('lantern')) {
+          voice.complete();
+          await settle();
+        }
+        expect(pageLabel(tester), startsWith('1 / '));
+        // A piece of text that starts on this page and ends on the next:
+        // the page turns when the voice gets past its end, before the piece
+        // is finished.
+        var turned = false;
+        for (var i = 0; i < 20 && !turned; i++) {
+          final piece = voice.spoken.length;
+          voice.onSpoken!(0);
+          await settle();
+          expect(pageLabel(tester), startsWith('1 / '));
+          voice.onSpoken!(voice.spoken.last.length - 3);
+          await settle();
+          turned = !pageLabel(tester).startsWith('1 / ');
+          if (turned) {
+            expect(voice.spoken.length, piece);
+            expect(pageLabel(tester), startsWith('2 / '));
+          } else {
+            voice.complete();
+            await settle();
+          }
+        }
+        expect(turned, isTrue);
+
+        await tester.tap(find.byTooltip('Stop reading aloud'));
+        await settle();
+        expect(last('volumePages'), isTrue);
+      },
+    );
+
     testWidgets('reads aloud, turning pages as it goes', (tester) async {
       await open(tester);
       String page() => tester
