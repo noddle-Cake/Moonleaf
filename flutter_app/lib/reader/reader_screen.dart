@@ -1438,11 +1438,17 @@ class _ReaderScreenState extends State<ReaderScreen>
         parts.add(
           '${(chapterLength == 0 ? 100 : position * 100 / chapterLength).round()}% of chapter',
         );
-      } else if (l != null && _counted) {
-        // Only once every chapter is paginated: a chapter page shown in the
-        // meantime would mean something else, and change while you watch.
-        parts.add('$_bookPage / $_bookPages');
+      } else if (l != null) {
+        parts.add('${_page + 1} / ${l.pages.length}');
       }
+    }
+    // Only once every chapter is paginated: a count shown in the meantime
+    // would change while you watch.
+    if (items.contains(FooterItem.pageInBook) &&
+        !_scrollMode &&
+        l != null &&
+        _counted) {
+      parts.add('$_bookPage / $_bookPages');
     }
     if (items.contains(FooterItem.pagesLeftChapter) &&
         l != null &&

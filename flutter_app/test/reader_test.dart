@@ -918,7 +918,12 @@ void main() {
     testWidgets('Go To lands on the page typed with the keyboard up', (
       tester,
     ) async {
-      await open(tester);
+      await open(
+        tester,
+        extra: {
+          'footerItems': ['pageInBook'],
+        },
+      );
       Future<void> settle() async {
         await tester.runAsync(
           () => Future.delayed(const Duration(milliseconds: 50)),
@@ -946,6 +951,31 @@ void main() {
       tester.view.resetViewInsets();
       await settle();
       expect(page(), '7 / $total');
+    });
+
+    testWidgets('the status bar shows the chapter page, or the book page', (
+      tester,
+    ) async {
+      final settings = await open(tester);
+      expect(pageLabel(tester), startsWith('1 / '));
+      // Turn to the next chapter: the chapter page starts again at 1.
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next Chapter'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(pageLabel(tester), startsWith('1 / '));
+      settings.update((s) {
+        s.footerItems
+          ..remove(FooterItem.pageInChapter)
+          ..add(FooterItem.pageInBook);
+      });
+      await tester.pumpAndSettle();
+      expect(pageLabel(tester), isNot(startsWith('1 / ')));
     });
 
     testWidgets('theme swatches are buttons for screen readers', (
@@ -982,6 +1012,7 @@ void main() {
             settings: ReaderSettings({
               'animation': 'none',
               'fullscreen': false,
+              'footerItems': ['pageInBook'],
             }),
           ),
         ),
