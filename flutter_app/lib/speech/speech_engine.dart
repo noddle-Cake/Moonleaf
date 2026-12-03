@@ -9,6 +9,10 @@ abstract class SpeechEngine {
   /// that need no preparation ignore it.
   void prepare(String text) {}
 
+  /// Told, while [speak] reads, how far into its text the voice has got
+  /// (a character offset). Voices that can't tell never call it.
+  void Function(int offset)? onSpoken;
+
   /// Stops reading at once.
   Future<void> stop();
 
