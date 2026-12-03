@@ -209,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.grid, isFalse);
     // Search finds books and turns pasted links into an Add action.
-    await tester.tap(find.text('Search').last);
+    await tester.tap(find.text('Browse').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('global-search')), 'paper');
     await tester.pumpAndSettle();
@@ -271,7 +271,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       // Every tab fits a 320-pt phone with large text.
-      for (final tab in ['Updates', 'Reading', 'Settings', 'Search']) {
+      for (final tab in ['Updates', 'Reading', 'Settings', 'Browse']) {
         await tester.tap(find.text(tab).last);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: tab);

@@ -42,7 +42,7 @@ void main() {
       await tester.pumpWidget(NovelApp(store: store, autoDownload: false));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'Library');
-      for (final tab in ['Updates', 'Reading', 'Settings', 'Search']) {
+      for (final tab in ['Updates', 'Reading', 'Settings', 'Browse']) {
         await tester.tap(find.text(tab).last);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: tab);
@@ -102,7 +102,7 @@ void main() {
     final store = LibraryStore(novels: [novel()]);
     await tester.pumpWidget(NovelApp(store: store, autoDownload: false));
     await tester.pumpAndSettle();
-    for (final tab in ['Library', 'Updates', 'Reading', 'Settings', 'Search']) {
+    for (final tab in ['Library', 'Updates', 'Reading', 'Settings', 'Browse']) {
       expect(
         tester.getSemantics(find.bySemanticsLabel(tab).last),
         isSemantics(label: tab, isButton: true, hasTapAction: true),

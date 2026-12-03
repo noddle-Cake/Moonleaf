@@ -43,7 +43,7 @@ enum _Tab {
   updates('Updates', CupertinoIcons.bell, CupertinoIcons.bell_fill),
   reading('Reading', CupertinoIcons.book, CupertinoIcons.book_fill),
   settings('Settings', CupertinoIcons.gear, CupertinoIcons.gear_solid),
-  search('Search', CupertinoIcons.search, CupertinoIcons.search);
+  search('Browse', CupertinoIcons.globe, CupertinoIcons.globe);
 
   const _Tab(this.label, this.icon, this.selectedIcon);
   final String label;

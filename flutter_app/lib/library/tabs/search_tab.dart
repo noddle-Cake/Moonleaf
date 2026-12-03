@@ -48,7 +48,7 @@ extension _SearchTab on _LibraryScreenState {
               .toList();
     final browser = browserSupported;
     return _page(
-      title: 'Search',
+      title: 'Browse',
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
