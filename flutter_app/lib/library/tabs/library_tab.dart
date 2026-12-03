@@ -135,13 +135,7 @@ extension _LibraryTab on _LibraryScreenState {
             padding: EdgeInsets.fromLTRB(side, 8, side, 0),
             sliver: SliverGrid.builder(
               key: const Key('library-grid'),
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                // Two columns on slim phones, more as space allows.
-                maxCrossAxisExtent: width < 400 ? (width - side * 2) / 2 : 180,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 18,
-                childAspectRatio: .62,
-              ),
+              gridDelegate: _coverGrid(width, side),
               itemCount: novels.length,
               itemBuilder: (context, i) => _cover(novels[i]),
             ),
@@ -163,6 +157,32 @@ extension _LibraryTab on _LibraryScreenState {
     );
   }
 
+  /// Cover cells: a 2:3 cover, then room for a two-line title and one
+  /// line below it, so every cover in a row is the same size and the
+  /// titles line up.
+  SliverGridDelegate _coverGrid(double width, double side) {
+    const spacing = 14.0;
+    final usable = width - side * 2;
+    // Two columns on slim phones, more as space allows.
+    final maxExtent = width < 400 ? usable / 2 : 180.0;
+    final columns = math.max(
+      1,
+      ((usable + spacing) / (maxExtent + spacing)).ceil(),
+    );
+    final tile = (usable - spacing * (columns - 1)) / columns;
+    final text = MediaQuery.textScalerOf(context);
+    double line(TextStyle style) =>
+        text.scale(style.fontSize!) * (style.height ?? 1.2);
+    final caption =
+        8 + line(TextStyles.footnote) * 2 + line(TextStyles.caption1);
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      crossAxisSpacing: spacing,
+      mainAxisSpacing: 18,
+      mainAxisExtent: tile * 1.5 + caption + 2,
+    );
+  }
+
   Widget _cover(LibraryNovel novel) {
     final p = Palette.of(context);
     final status = widget.downloads?.statusOf(novel.url);
@@ -176,7 +196,8 @@ extension _LibraryTab on _LibraryScreenState {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
+            AspectRatio(
+              aspectRatio: 2 / 3,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
