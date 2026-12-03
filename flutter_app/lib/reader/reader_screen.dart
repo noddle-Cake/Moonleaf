@@ -1740,6 +1740,10 @@ class _ReaderScreenState extends State<ReaderScreen>
           },
           child: Scaffold(
             key: _themed,
+            // A keyboard (Go To, notes) must not shrink the page: that would
+            // repaginate the book, and page numbers typed in a dialog would
+            // point into the shorter keyboard-sized pages.
+            resizeToAvoidBottomInset: false,
             backgroundColor: pal.background,
             body: Listener(
               // Any touch counts as reading, also scrolling and the menus.
