@@ -687,6 +687,110 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Back closes the menu and read aloud before the book', (
+      tester,
+    ) async {
+      // Sizes the view; the reader then opens above another route.
+      await open(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: novelTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ReaderScreen(
+                    bookId: 'test-book',
+                    document: EpubDocument.parse(sampleBook()),
+                    settings: ReaderSettings({
+                      'animation': 'none',
+                      'fullscreen': false,
+                    }),
+                  ),
+                ),
+              ),
+              child: const Text('Shelf'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Shelf'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      Future<void> back() async {
+        await tester.binding.handlePopRoute();
+        await tester.runAsync(
+          () => Future.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Contents'), findsOneWidget);
+      await back();
+      expect(find.byTooltip('Contents'), findsNothing);
+      expect(find.byType(ReaderScreen), findsOneWidget);
+
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Read aloud'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('read-aloud-play')), findsOneWidget);
+      await back();
+      expect(find.byKey(const Key('read-aloud-play')), findsNothing);
+      expect(find.byType(ReaderScreen), findsOneWidget);
+
+      await back();
+      expect(find.byType(ReaderScreen), findsNothing);
+      expect(find.text('Shelf'), findsOneWidget);
+    });
+
+    testWidgets('opening at a chapter keeps a way back to the saved place', (
+      tester,
+    ) async {
+      final saved = await BookState.load('test-book')
+        ..chapter = 2
+        ..offset = 40;
+      await tester.runAsync(() async => saved.save());
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: novelTheme(Brightness.light),
+          home: ReaderScreen(
+            bookId: 'test-book',
+            document: EpubDocument.parse(sampleBook()),
+            settings: ReaderSettings({
+              'animation': 'none',
+              'fullscreen': false,
+            }),
+            initialChapter: 4,
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Back to where you were'), findsOneWidget);
+      await tester.tap(find.text('Back to where you were'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect((await BookState.load('test-book')).chapter, 2);
+    });
+
     testWidgets('search finds text across chapters', (tester) async {
       await open(tester);
       await tester.tapAt(const Offset(195, 40));

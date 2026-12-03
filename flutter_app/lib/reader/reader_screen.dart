@@ -467,13 +467,19 @@ class _ReaderScreenState extends State<ReaderScreen>
       doc.chapters.length - 1,
     );
     PageSnapshot.lastSettings = settings;
+    final offset = widget.initialChapter != null
+        ? widget.initialOffset ?? 0
+        : state.offset;
     setState(() {
       _settings = settings;
       _state = state;
       _chapter = chapter;
-      _offset = widget.initialChapter != null
-          ? widget.initialOffset ?? 0
-          : state.offset;
+      _offset = offset;
+      // Opened at a chosen chapter: the saved place stays one tap away.
+      if (_awayFromSaved(state, chapter, offset)) {
+        _returnTo = (state.chapter, state.offset);
+        _movesSinceJump = 0;
+      }
     });
     settings.addListener(_settingsChanged);
     _syncVolume();
@@ -482,6 +488,14 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (mounted && s.footer) setState(() {});
     });
     _applySystemUi();
+  }
+
+  /// Whether opening at [chapter] and [offset] leaves a saved place behind.
+  bool _awayFromSaved(BookState state, int chapter, int offset) {
+    if (widget.initialChapter == null) return false;
+    if (state.chapter == 0 && state.offset == 0) return false;
+    if (state.chapter >= doc.chapters.length) return false;
+    return state.chapter != chapter || state.offset != offset;
   }
 
   void _settingsChanged() {
@@ -1710,12 +1724,18 @@ class _ReaderScreenState extends State<ReaderScreen>
             ? SystemUiOverlayStyle.light
             : SystemUiOverlayStyle.dark,
         child: PopScope(
-          canPop: _selection == null,
+          // Back closes what is open over the page before it closes the book:
+          // the selection, then the menu, then read aloud.
+          canPop: _selection == null && !_menu && _aloud == null,
           onPopInvokedWithResult: (popped, _) {
-            if (!popped) {
-              setState(() => _selection = null);
-            } else {
+            if (popped) {
               _snapshot();
+            } else if (_selection != null) {
+              setState(() => _selection = null);
+            } else if (_menu) {
+              _setMenu(false);
+            } else {
+              _stopAloud();
             }
           },
           child: Scaffold(
