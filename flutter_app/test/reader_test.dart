@@ -336,10 +336,14 @@ void main() {
       return settings;
     }
 
+    // Only the page part of the footer: the rest has a clock, which can
+    // tick over during a test.
     String pageLabel(WidgetTester tester) => tester
         .widgetList<Text>(find.byType(Text))
         .map((t) => t.data ?? '')
-        .firstWhere((t) => RegExp(r'^\d+ / \d+').hasMatch(t));
+        .firstWhere((t) => RegExp(r'^\d+ / \d+').hasMatch(t))
+        .split('  ')
+        .first;
     final pages = find.byWidgetPredicate(
       (w) => w is CustomPaint && w.painter is PagePainter,
     );
@@ -851,7 +855,7 @@ void main() {
       }
 
       await settle();
-      String page() => pageLabel(tester).split('  ').first;
+      String page() => pageLabel(tester);
       final total = page().split(' / ').last;
       expect(int.parse(total), greaterThan(8));
       await tester.tapAt(const Offset(195, 40));
