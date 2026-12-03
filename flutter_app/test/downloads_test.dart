@@ -133,6 +133,49 @@ void main() {
     expect(service.started, hasLength(2));
   });
 
+  test('checking all books skips sources whose books are complete', () async {
+    final web = novel('web').copyWith(epub: 'web.epub');
+    final classic = LibraryNovel(
+      url: 'https://standardebooks.org/ebooks/h-g-wells/the-time-machine',
+      title: 'The Time Machine',
+      author: 'H. G. Wells',
+      firstChapter:
+          'https://standardebooks.org/ebooks/h-g-wells/the-time-machine',
+      addedAt: DateTime(2026),
+      epub: 'classic.epub',
+    );
+    final downloads = DownloadManager(
+      store: LibraryStore(novels: [web, classic]),
+      service: FakeService(),
+      poll: Duration.zero,
+      fetchCovers: false,
+      keep: (_, _, _, _, {chapters, since, startAt}) async => null,
+    );
+    addTearDown(downloads.dispose);
+    expect(downloads.checkAll(), 1);
+    expect(downloads.statusOf(classic.url), isNull);
+    expect(downloads.statusOf(web.url), isNotNull);
+    await downloads.cancelAll();
+  });
+
+  test('a running download shows its step until chapters arrive', () {
+    expect(
+      const DownloadStatus(
+        DownloadPhase.running,
+        chapterTitle: 'Downloading the EPUB',
+      ).progressLabel,
+      'Downloading the EPUB',
+    );
+    expect(
+      const DownloadStatus(DownloadPhase.running).progressLabel,
+      'Starting',
+    );
+    expect(
+      const DownloadStatus(DownloadPhase.running, chapters: 1).progressLabel,
+      '1 chapter',
+    );
+  });
+
   test('a novel without a first chapter fails with a clear message', () async {
     final a = novel('a', first: '');
     final downloads = DownloadManager(

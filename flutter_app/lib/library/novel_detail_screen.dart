@@ -574,8 +574,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
                   child: Text(
                     queued
                         ? 'Waiting to download'
-                        : 'Downloading · ${status.chapters} '
-                              '${status.chapters == 1 ? 'chapter' : 'chapters'}',
+                        : 'Downloading · ${status.progressLabel}',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ),

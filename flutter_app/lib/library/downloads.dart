@@ -27,6 +27,15 @@ class DownloadStatus {
   final String chapterTitle;
   final String? error;
   bool get active => phase != DownloadPhase.failed;
+
+  /// What a running download has done: its chapter count once there is
+  /// one, and before that the step it's on (not "0 chapters").
+  String get progressLabel {
+    if (chapters > 0) {
+      return '$chapters ${chapters == 1 ? 'chapter' : 'chapters'}';
+    }
+    return chapterTitle.isEmpty ? 'Starting' : chapterTitle;
+  }
 }
 
 /// Downloads library novels into EPUBs in the background, one at a time.
@@ -95,12 +104,22 @@ class DownloadManager extends ChangeNotifier {
 
   bool get busy => _running != null || _queue.isNotEmpty;
 
-  /// Queues every novel from a website that has a kept book, to collect new
-  /// chapters.
+  /// Whether a book can gain chapters: from a website, kept, and not from a
+  /// source whose books are complete when published.
+  static bool checkable(LibraryNovel novel) {
+    if (novel.isLocal || novel.epub == null) return false;
+    try {
+      return !extractorFor(Uri.parse(novel.url)).complete;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Queues every novel that can gain chapters, to collect new ones.
   int checkAll() {
     var queued = 0;
     for (final n in store.novels) {
-      if (!n.isLocal && n.epub != null && !(_status[n.url]?.active ?? false)) {
+      if (checkable(n) && !(_status[n.url]?.active ?? false)) {
         enqueue(n.url);
         queued++;
       }

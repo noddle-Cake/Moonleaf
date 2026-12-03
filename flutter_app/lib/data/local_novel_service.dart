@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 
+import '../reader/epub_document.dart' show EpubDocument;
 import 'chapter_titles.dart';
 import 'epub_writer.dart';
 import 'novel_service.dart';
@@ -198,9 +199,15 @@ class LocalNovelService implements NovelService, ChapterSource {
               .startsWith('application/epub+zip')) {
         throw ApiException('${parser.name} sent a file that isn’t an EPUB.');
       }
-      job.chapters = archive.files
-          .where((f) => RegExp(r'\.x?html?$').hasMatch(f.name))
-          .length;
+      // Counted like the book's page counts them: its table of contents,
+      // without the navigation document and other non-chapter files.
+      try {
+        job.chapters = kIsWeb
+            ? EpubDocument.parse(bytes).toc.length
+            : await compute(_tocLength, bytes);
+      } catch (_) {
+        job.chapters = 0;
+      }
       job.bytes = bytes;
       job.status = 'complete';
     } catch (error) {
@@ -339,3 +346,6 @@ class LocalNovelService implements NovelService, ChapterSource {
     _jobs.clear();
   }
 }
+
+/// The number of contents entries in an EPUB (run on a background isolate).
+int _tocLength(Uint8List bytes) => EpubDocument.parse(bytes).toc.length;

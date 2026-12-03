@@ -272,9 +272,25 @@ void main() {
       metadata.coverUrl,
       'https://standardebooks.org/images/covers/jane-doe_a-quiet-harbor/abc/cover.jpg',
     );
-    final doc = await book(service, metadata);
+    final id = await service.extract(
+      url: metadata.url,
+      title: metadata.title,
+      author: metadata.author,
+      chapterUrl: metadata.firstChapter,
+    );
+    final job = await finish(service, id);
+    final doc = EpubDocument.parse(await service.download(id));
     expect(doc.title, 'Official Book');
     expect(calls.last, '$file?source=download');
+    // Counted like the book's page: contents entries, not every XHTML file
+    // (the navigation document isn't a chapter).
+    expect(job.chapters, doc.toc.length);
+    // Its books are complete, so checking for new chapters skips them.
+    expect(extractorFor(Uri.parse(page)).complete, isTrue);
+    expect(
+      extractorFor(Uri.parse('https://archiveofourown.org/works/1')).complete,
+      isFalse,
+    );
   });
 
   test('chapter links never cross into another story', () {

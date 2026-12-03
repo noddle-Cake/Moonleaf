@@ -17,14 +17,18 @@ extension _UpdatesTab on _LibraryScreenState {
       for (final n in store.novels)
         if (downloads?.statusOf(n.url) case final status?) (n, status),
     ];
+    // Only books whose last update brought chapters.
     final updated =
         store.novels
             .where(
-              (n) => n.updatedAt != null && downloads?.statusOf(n.url) == null,
+              (n) =>
+                  n.updatedAt != null &&
+                  n.newChapters > 0 &&
+                  downloads?.statusOf(n.url) == null,
             )
             .toList()
           ..sort((a, b) => b.updatedAt!.compareTo(a.updatedAt!));
-    final checkable = store.novels.any((n) => !n.isLocal && n.epub != null);
+    final checkable = store.novels.any(DownloadManager.checkable);
     void checkAll() {
       final queued = downloads?.checkAll() ?? 0;
       _say(
@@ -70,8 +74,7 @@ extension _UpdatesTab on _LibraryScreenState {
                       novel,
                       subtitle: switch (status.phase) {
                         DownloadPhase.queued => 'Waiting',
-                        DownloadPhase.running =>
-                          '${status.chapters} ${status.chapters == 1 ? 'chapter' : 'chapters'}',
+                        DownloadPhase.running => status.progressLabel,
                         DownloadPhase.failed =>
                           status.error ?? 'The download stopped.',
                       },
@@ -99,13 +102,10 @@ extension _UpdatesTab on _LibraryScreenState {
                   for (final novel in updated.take(50))
                     _row(
                       novel,
-                      subtitle: [
-                        if (novel.newChapters > 0)
-                          '${novel.newChapters} new ${novel.newChapters == 1 ? 'chapter' : 'chapters'}'
-                        else if (novel.chapterCount != null)
-                          '${novel.chapterCount} chapters',
-                        _when(novel.updatedAt!),
-                      ].join(' · '),
+                      subtitle:
+                          '${novel.newChapters} new '
+                          '${novel.newChapters == 1 ? 'chapter' : 'chapters'}'
+                          ' · ${_when(novel.updatedAt!)}',
                     ),
                 ],
               ),

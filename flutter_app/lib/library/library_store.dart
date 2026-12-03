@@ -301,14 +301,14 @@ class LibraryStore extends ChangeNotifier {
       // While a book downloads, its partial versions aren't updates: count
       // from [since], the chapters it had before this download.
       final before = since ?? (old.epub == null ? null : old.chapterCount);
+      // Only an update of an existing book that brought chapters counts:
+      // a check that found nothing keeps the last real update.
+      final grew = before != null && chapters != null && chapters > before;
       _novels[index] = old.copyWith(
         epub: key,
         chapterCount: chapters,
-        // Only count chapters added by an update of an existing book.
-        newChapters: before != null && chapters != null && chapters > before
-            ? chapters - before
-            : 0,
-        updatedAt: DateTime.now(),
+        newChapters: grew ? chapters - before : null,
+        updatedAt: grew || old.updatedAt == null ? DateTime.now() : null,
       );
     }
   });
