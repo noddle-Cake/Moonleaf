@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../reader/epub_document.dart';
@@ -70,13 +71,33 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
   BookState? _state;
   Future<List<TocEntry>>? _chapters;
   LibraryNovel? _chaptersFor;
-  bool _newestFirst = true;
+
+  /// Chapter order: the book's own order unless the reader flipped it,
+  /// which is remembered for every book.
+  bool _newestFirst = false;
+  static const _newestFirstKey = 'moonleaf_chapters_newest_first';
   bool _fullSynopsis = false;
 
   @override
   void initState() {
     super.initState();
     _loadState();
+    _loadOrder();
+  }
+
+  Future<void> _loadOrder() async {
+    final prefs = await SharedPreferences.getInstance();
+    final newest = prefs.getBool(_newestFirstKey) ?? false;
+    if (mounted && newest != _newestFirst) {
+      setState(() => _newestFirst = newest);
+    }
+  }
+
+  void _flipOrder() {
+    setState(() => _newestFirst = !_newestFirst);
+    SharedPreferences.getInstance().then(
+      (prefs) => prefs.setBool(_newestFirstKey, _newestFirst),
+    );
   }
 
   Future<void> _loadState() async {
@@ -438,7 +459,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
                     ? CupertinoIcons.sort_down
                     : CupertinoIcons.sort_up,
               ),
-              onPressed: () => setState(() => _newestFirst = !_newestFirst),
+              onPressed: _flipOrder,
             ),
           ],
         ),
