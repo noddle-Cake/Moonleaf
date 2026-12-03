@@ -976,6 +976,30 @@ void main() {
       expect(pageLabel(tester), '3 / 3');
     });
 
+    testWidgets('scrubbing names the place in the bar, not a bubble', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      final slider = find.byType(Slider).last;
+      final from = tester.getCenter(slider);
+      final gesture = await tester.startGesture(
+        from - Offset(tester.getSize(slider).width / 2 - 20, 0),
+      );
+      await gesture.moveBy(const Offset(60, 0));
+      await tester.pump();
+      final scrubbing = find.textContaining(RegExp(r'^\d+% · '));
+      expect(scrubbing, findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Page \d+ of')), findsNothing);
+      await gesture.up();
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(scrubbing, findsNothing);
+    });
+
     testWidgets('search finds text across chapters', (tester) async {
       await open(tester);
       await tester.tapAt(const Offset(195, 40));

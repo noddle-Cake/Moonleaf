@@ -559,6 +559,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
     _scroll?.dispose();
     _turn.dispose();
+    _scrub.dispose();
     for (final l in _layouts.values) {
       l.dispose();
     }
@@ -1943,7 +1944,7 @@ class _ReaderScreenState extends State<ReaderScreen>
               ),
             ),
           ),
-        if (s.footer)
+        if (s.footer && !_showReturn)
           Positioned(
             left: left,
             right: right,
@@ -1981,14 +1982,20 @@ class _ReaderScreenState extends State<ReaderScreen>
               ),
             ),
           ),
-        if (_returnTo != null && !_menu && _selection == null && _aloud == null)
+        if (_showReturn)
           Positioned(
             left: 0,
             right: 0,
-            bottom: pad.bottom + footerH + 8,
+            // In the band below the text, standing in for the status bar,
+            // so it doesn't cover the last line.
+            bottom:
+                pad.bottom +
+                math.max(0.0, (footerH + s.marginBottom - _returnHeight) / 2),
             child: Center(
               child: InputChip(
-                avatar: const Icon(CupertinoIcons.arrow_uturn_left, size: 18),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                avatar: const Icon(CupertinoIcons.arrow_uturn_left, size: 16),
                 label: const Text('Back to where you were'),
                 onPressed: () {
                   final back = _returnTo!;
@@ -2017,6 +2024,16 @@ class _ReaderScreenState extends State<ReaderScreen>
       ],
     );
   }
+
+  /// Whether "Back to where you were" shows (in place of the status bar).
+  bool get _showReturn =>
+      _returnTo != null && !_menu && _selection == null && _aloud == null;
+
+  /// About how tall the compact return pill is.
+  static const _returnHeight = 32.0;
+
+  /// Where the slider is being dragged to, while it is.
+  final _scrub = ValueNotifier<double?>(null);
 
   List<Widget> _menus(EdgeInsets pad, String chapterTitle) {
     final p = Palette.of(_ctx);
@@ -2119,11 +2136,24 @@ class _ReaderScreenState extends State<ReaderScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '$pages · ${(_shownProgress * 100).toStringAsFixed(1)}%',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: small,
+                  // While scrubbing, the place the slider would go to; the
+                  // slider has no bubble to cover this line.
+                  ValueListenableBuilder(
+                    valueListenable: _scrub,
+                    builder: (context, scrub, _) {
+                      final (c, o) = scrub == null ? (0, 0) : doc.locate(scrub);
+                      return Text(
+                        scrub == null
+                            ? '$pages · ${(_shownProgress * 100).toStringAsFixed(1)}%'
+                            : '${(scrub * 100).round()}% · '
+                                  '${doc.chapterTitle(c, o)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: scrub == null
+                            ? small
+                            : small.copyWith(fontWeight: FontWeight.w600),
+                      );
+                    },
                   ),
                   Row(
                     children: [
@@ -2533,20 +2563,20 @@ class _SkimmerState extends State<_Skimmer> {
   Widget build(BuildContext context) {
     final r = widget.reader;
     final value = _value ?? r._progress;
-    final (chapter, offset) = r.doc.locate(value);
     return Slider(
       value: value.clamp(0.0, 1.0),
-      label: _value == null
-          ? null
-          : '${(value * 100).round()}% · ${r.doc.chapterTitle(chapter, offset)}',
       divisions: 1000,
       semanticFormatterCallback: (v) {
         final (c, o) = r.doc.locate(v);
         return '${(v * 100).round()}%, ${r.doc.chapterTitle(c, o)}';
       },
-      onChanged: (v) => setState(() => _value = v),
+      onChanged: (v) {
+        setState(() => _value = v);
+        r._scrub.value = v;
+      },
       onChangeEnd: (v) {
         setState(() => _value = null);
+        r._scrub.value = null;
         final (c, o) = r.doc.locate(v);
         r._goTo(c, o);
       },
