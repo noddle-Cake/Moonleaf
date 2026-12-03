@@ -791,6 +791,39 @@ void main() {
       expect((await BookState.load('test-book')).chapter, 2);
     });
 
+    testWidgets('Go To lands on the page typed with the keyboard up', (
+      tester,
+    ) async {
+      await open(tester);
+      Future<void> settle() async {
+        await tester.runAsync(
+          () => Future.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await settle();
+      String page() => pageLabel(tester).split('  ').first;
+      final total = page().split(' / ').last;
+      expect(int.parse(total), greaterThan(8));
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go to Page or %'));
+      await tester.pumpAndSettle();
+      // The keyboard covers a third of the screen while the number is typed.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await settle();
+      await tester.enterText(find.byKey(const Key('go-to-field')), '7');
+      await tester.tap(find.text('Go'));
+      await settle();
+      tester.view.resetViewInsets();
+      await settle();
+      expect(page(), '7 / $total');
+    });
+
     testWidgets('search finds text across chapters', (tester) async {
       await open(tester);
       await tester.tapAt(const Offset(195, 40));
