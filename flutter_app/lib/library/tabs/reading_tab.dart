@@ -34,7 +34,7 @@ extension _ReadingTab on _LibraryScreenState {
         IconButton(
           key: const Key('open-words'),
           tooltip: 'My Words',
-          icon: const Icon(CupertinoIcons.bookmark),
+          icon: const Icon(CupertinoIcons.rectangle_stack),
           onPressed: () => openWords(context),
         ),
       ],

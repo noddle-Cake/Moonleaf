@@ -71,7 +71,7 @@ class ReadAloudBar extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip: 'Voice',
-                  icon: const Icon(CupertinoIcons.person_crop_circle),
+                  icon: const Icon(CupertinoIcons.waveform),
                   onPressed: onVoice,
                 ),
                 IconButton(

@@ -501,8 +501,8 @@ class _SaveWordButtonState extends State<SaveWordButton> {
         iconSize: widget.size,
         color: widget.color,
         isSelected: saved,
-        icon: const Icon(CupertinoIcons.bookmark),
-        selectedIcon: const Icon(CupertinoIcons.bookmark_fill),
+        icon: const Icon(CupertinoIcons.rectangle_stack_badge_plus),
+        selectedIcon: const Icon(CupertinoIcons.rectangle_stack_fill),
         onPressed: () {
           if (saved) {
             words.remove(widget.word);

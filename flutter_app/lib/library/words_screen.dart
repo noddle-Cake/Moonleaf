@@ -91,7 +91,7 @@ class _WordsScreenState extends State<WordsScreen> {
                   child: Column(
                     children: [
                       Icon(
-                        CupertinoIcons.bookmark,
+                        CupertinoIcons.rectangle_stack,
                         size: 44,
                         color: p.tertiaryLabel,
                       ),
@@ -99,8 +99,8 @@ class _WordsScreenState extends State<WordsScreen> {
                       Text(
                         _showKnown
                             ? 'Words you learn in a review appear here.'
-                            : 'Hold a word while reading, then tap the '
-                                  'bookmark to save it here to learn.',
+                            : 'Hold a word while reading, then tap Save '
+                                  'to My Words to learn it here.',
                         textAlign: TextAlign.center,
                         style: TextStyles.subheadline.copyWith(
                           color: p.secondaryLabel,
