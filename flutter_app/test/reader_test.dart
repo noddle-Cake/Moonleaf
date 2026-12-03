@@ -153,6 +153,44 @@ void main() {
     expect((link.text, link.href), ('1', '#n1'));
   });
 
+  test('word joiners before dashes are zero-width glue, not spaces', () async {
+    final doc = EpubDocument.parse(
+      buildEpub(
+        EpubBook('Dashes', 'A. Writer', [
+          NovelChapter(
+            'One',
+            '<p>the star of war﻿—but failed, and joined⁠—so on.</p>',
+            Uri.parse('https://example.com/1'),
+            null,
+          ),
+        ], null),
+      ),
+    );
+    final text = doc.chapters.last.plainText;
+    expect(text, contains('war⁠—but'));
+    expect(text, contains('joined⁠—so'));
+    expect(text, isNot(contains('war —')));
+    // The line never breaks between a word and the dash joined to it:
+    // "aa war" fits the width, but the dash has to go with "war".
+    String secondLine(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: const TextStyle(fontSize: 10)),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 65);
+      final line = painter.computeLineMetrics()[1];
+      final start = painter
+          .getLineBoundary(
+            painter.getPositionForOffset(Offset(1, line.baseline - 2)),
+          )
+          .start;
+      painter.dispose();
+      return text.substring(start);
+    }
+
+    expect(secondLine('aa war —but'), startsWith('—'));
+    expect(secondLine('aa war⁠—but'), startsWith('war'));
+  });
+
   test('parses on a background isolate', () async {
     final doc = await parseEpub(sampleBook(chapters: 20));
     expect(doc.chapters, hasLength(21));

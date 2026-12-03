@@ -505,13 +505,20 @@ bool _isSpace(int c) =>
 
 /// [text] with each run of white space (and zero-width spaces, with
 /// [zeroWidth]) replaced by one space.
+///
+/// U+FEFF is white space to RegExp's `\s`, but in text it is a zero-width
+/// no-break space: Standard Ebooks puts one before every em dash, so it
+/// becomes U+2060 WORD JOINER (zero width, no line break there), one for
+/// one so text offsets stay where they were.
 String _collapse(String text, {bool zeroWidth = false}) {
-  bool space(int c) => _isSpace(c) || (zeroWidth && c == 0x200b);
+  bool space(int c) =>
+      c != 0xfeff && (_isSpace(c) || (zeroWidth && c == 0x200b));
   // Most text needs no change.
   var clean = true;
   for (var i = 0; i < text.length; i++) {
     final c = text.codeUnitAt(i);
-    if (c != 0x20 && space(c) ||
+    if (c == 0xfeff ||
+        c != 0x20 && space(c) ||
         c == 0x20 && i + 1 < text.length && space(text.codeUnitAt(i + 1))) {
       clean = false;
       break;
@@ -522,7 +529,10 @@ String _collapse(String text, {bool zeroWidth = false}) {
   var inSpace = false;
   for (var i = 0; i < text.length; i++) {
     final c = text.codeUnitAt(i);
-    if (space(c)) {
+    if (c == 0xfeff) {
+      out.writeCharCode(0x2060);
+      inSpace = false;
+    } else if (space(c)) {
       if (!inSpace) out.writeCharCode(0x20);
       inSpace = true;
     } else {
