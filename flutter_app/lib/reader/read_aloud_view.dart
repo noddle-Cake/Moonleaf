@@ -226,6 +226,7 @@ class _VoiceSheetState extends State<VoiceSheet> {
               max: 2,
               divisions: 15,
               label: '${_format(speech.rate)}×',
+              semanticFormatterCallback: (v) => '${_format(v)}×',
               onChanged: (v) =>
                   speech.update((s) => s.rate = (v * 10).round() / 10),
             ),

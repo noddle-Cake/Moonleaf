@@ -97,6 +97,27 @@ void main() {
     });
   }
 
+  testWidgets('screen readers can use the tab bar and search', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final store = LibraryStore(novels: [novel()]);
+    await tester.pumpWidget(NovelApp(store: store, autoDownload: false));
+    await tester.pumpAndSettle();
+    for (final tab in ['Library', 'Updates', 'Reading', 'Settings', 'Search']) {
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(tab).last),
+        containsSemantics(label: tab, isButton: true, hasTapAction: true),
+        reason: tab,
+      );
+    }
+    await tester.enterText(find.byKey(const Key('library-search')), 'zzz');
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Clear search')),
+      containsSemantics(hasTapAction: true),
+    );
+    semantics.dispose();
+  });
+
   testWidgets('Reduce Motion turns off page transitions', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);

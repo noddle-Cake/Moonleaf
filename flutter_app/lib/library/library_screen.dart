@@ -509,6 +509,8 @@ class _TabBar extends StatelessWidget {
                     button: true,
                     label: t.label,
                     excludeSemantics: true,
+                    // The InkResponse's own tap is excluded with its label.
+                    onTap: () => onSelect(t),
                     child: InkResponse(
                       onTap: () => onSelect(t),
                       radius: 36,

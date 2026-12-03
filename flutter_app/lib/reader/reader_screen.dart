@@ -1988,6 +1988,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                   setState(() => _returnTo = null);
                   _goTo(back.$1, back.$2, remember: false);
                 },
+                deleteButtonTooltipMessage: 'Dismiss',
                 onDeleted: () => setState(() => _returnTo = null),
               ),
             ),
@@ -2532,6 +2533,10 @@ class _SkimmerState extends State<_Skimmer> {
           ? null
           : '${(value * 100).round()}% · ${r.doc.chapterTitle(chapter, offset)}',
       divisions: 1000,
+      semanticFormatterCallback: (v) {
+        final (c, o) = r.doc.locate(v);
+        return '${(v * 100).round()}%, ${r.doc.chapterTitle(c, o)}';
+      },
       onChanged: (v) => setState(() => _value = v),
       onChangeEnd: (v) {
         setState(() => _value = null);

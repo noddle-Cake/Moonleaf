@@ -75,6 +75,10 @@ extension _LibraryTab on _LibraryScreenState {
                 key: const Key('library-search'),
                 controller: _search,
                 placeholder: 'Titles, authors and sources',
+                suffixIcon: const Icon(
+                  CupertinoIcons.xmark_circle_fill,
+                  semanticLabel: 'Clear search',
+                ),
                 style: TextStyles.body.copyWith(color: p.label),
                 onChanged: (_) => _rebuild(),
               ),

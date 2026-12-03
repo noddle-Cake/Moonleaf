@@ -541,6 +541,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Back to where you were'), findsOneWidget);
+      // Its X dismisses the pill (not "Delete").
+      expect(find.byTooltip('Dismiss'), findsOneWidget);
       // Keyboard navigation.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
@@ -868,6 +870,26 @@ void main() {
       tester.view.resetViewInsets();
       await settle();
       expect(page(), '7 / $total');
+    });
+
+    testWidgets('theme swatches are buttons for screen readers', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final settings = await open(tester);
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Themes & Settings'));
+      await tester.pumpAndSettle();
+      final sepia = find.bySemanticsLabel('Sepia theme');
+      expect(
+        tester.getSemantics(sepia),
+        containsSemantics(isButton: true, hasTapAction: true),
+      );
+      tester.semantics.tap(find.semantics.byLabel('Sepia theme'));
+      await tester.pumpAndSettle();
+      expect(settings.palette, 'sepia');
+      semantics.dispose();
     });
 
     testWidgets('search finds text across chapters', (tester) async {

@@ -57,6 +57,10 @@ extension _SearchTab on _LibraryScreenState {
               key: const Key('global-search'),
               controller: _globalSearch,
               placeholder: 'Your library, or paste a link',
+              suffixIcon: const Icon(
+                CupertinoIcons.xmark_circle_fill,
+                semanticLabel: 'Clear search',
+              ),
               style: TextStyles.body.copyWith(color: p.label),
               onChanged: (_) => _rebuild(),
               onSubmitted: (_) {
