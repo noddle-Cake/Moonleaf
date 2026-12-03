@@ -20,6 +20,7 @@ class LibraryNovel {
     this.coverUrl,
     this.description,
     this.shelf = 'Plan to read',
+    this.shelfByHand = false,
     this.openedAt,
     this.epub,
     this.coverFile,
@@ -29,6 +30,10 @@ class LibraryNovel {
     this.updatedAt,
   });
   final String url, title, author, firstChapter, shelf;
+
+  /// Whether the reader chose [shelf]. Otherwise the shelf follows reading:
+  /// see [autoShelf].
+  final bool shelfByHand;
   final String? coverUrl, description;
   final DateTime addedAt;
   final DateTime? openedAt;
@@ -67,8 +72,23 @@ class LibraryNovel {
     coverUrl: coverUrl,
     description: description,
   );
+
+  /// The shelf reading puts a book on: Plan to read until it is opened in
+  /// the reader (which gives it a [progress]), Reading after that, and
+  /// Completed once it is read to the end.
+  String get autoShelf {
+    final read = progress;
+    if (read == null) return 'Plan to read';
+    return read >= .999 ? 'Completed' : 'Reading';
+  }
+
+  /// This book on the shelf reading puts it on, unless it was set by hand.
+  LibraryNovel get shelved =>
+      shelfByHand || shelf == autoShelf ? this : copyWith(shelf: autoShelf);
+
   LibraryNovel copyWith({
     String? shelf,
+    bool? shelfByHand,
     DateTime? openedAt,
     String? epub,
     double? progress,
@@ -84,6 +104,7 @@ class LibraryNovel {
     coverUrl: coverUrl,
     description: description,
     shelf: shelf ?? this.shelf,
+    shelfByHand: shelfByHand ?? this.shelfByHand,
     openedAt: openedAt ?? this.openedAt,
     epub: epub ?? this.epub,
     coverFile: coverFile,
@@ -101,6 +122,7 @@ class LibraryNovel {
     'coverUrl': coverUrl,
     'description': description,
     'shelf': shelf,
+    if (shelfByHand) 'shelfByHand': true,
     'openedAt': openedAt?.toIso8601String(),
     'epub': epub,
     'coverFile': coverFile,
@@ -118,6 +140,7 @@ class LibraryNovel {
     coverUrl: value['coverUrl'] as String?,
     description: value['description'] as String?,
     shelf: value['shelf'] as String? ?? shelves.first,
+    shelfByHand: value['shelfByHand'] as bool? ?? false,
     openedAt: value['openedAt'] == null
         ? null
         : DateTime.parse(value['openedAt'] as String),
@@ -168,6 +191,10 @@ class LibraryStore extends ChangeNotifier {
       sortByTitle: data['sortByTitle'] as bool? ?? false,
     );
     store._preferences = prefs;
+    // Books read before shelves followed reading move to their shelf once.
+    if (store._novels.any((n) => !identical(n.shelved, n))) {
+      await store._change(() {}).catchError((Object _) {});
+    }
     return store;
   }
 
@@ -176,6 +203,7 @@ class LibraryStore extends ChangeNotifier {
       final previous = (_novels, appearance, grid, sortByTitle);
       _novels = List.of(_novels);
       update();
+      _novels = [for (final n in _novels) n.shelved];
       try {
         final saved = await _preferences?.setString(
           storageKey,
@@ -263,7 +291,6 @@ class LibraryStore extends ChangeNotifier {
           addedAt: DateTime.now(),
           coverUrl: metadata.coverUrl,
           description: metadata.description,
-          shelf: 'Reading',
           epub: key,
           chapterCount: chapters,
           updatedAt: DateTime.now(),
@@ -300,12 +327,24 @@ class LibraryStore extends ChangeNotifier {
   Future<void> setShelf(String url, String shelf) => _change(() {
     if (!shelves.contains(shelf)) throw ArgumentError('Unknown shelf');
     _novels = _novels
-        .map((n) => n.url == url ? n.copyWith(shelf: shelf) : n)
+        .map(
+          (n) => n.url == url ? n.copyWith(shelf: shelf, shelfByHand: true) : n,
+        )
         .toList();
   });
-  Future<void> opened(String url) => _change(
+
+  /// Notes that the book was opened: its Details, or with [reading] the
+  /// book itself, which starts its progress.
+  Future<void> opened(String url, {bool reading = false}) => _change(
     () => _novels = _novels
-        .map((n) => n.url == url ? n.copyWith(openedAt: DateTime.now()) : n)
+        .map(
+          (n) => n.url == url
+              ? n.copyWith(
+                  openedAt: DateTime.now(),
+                  progress: reading ? n.progress ?? 0 : null,
+                )
+              : n,
+        )
         .toList(),
   );
   Future<void> setAppearance({

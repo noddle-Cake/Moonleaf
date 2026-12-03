@@ -132,7 +132,7 @@ Future<void> readNovel(
   // Read while the reader opens, rather than before.
   final bytes = readBook(key);
   // Saved while the book opens, rather than before.
-  unawaited(store.opened(novel.url).catchError((Object _) {}));
+  unawaited(store.opened(novel.url, reading: true).catchError((Object _) {}));
   // While the book downloads, the reader shows chapters as they arrive.
   final downloading = ValueNotifier(false);
   void sync() =>

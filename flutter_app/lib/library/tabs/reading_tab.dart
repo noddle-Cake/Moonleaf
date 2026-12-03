@@ -2,22 +2,26 @@ part of '../library_screen.dart';
 
 extension _ReadingTab on _LibraryScreenState {
   Widget _readingTab() {
-    final opened = store.novels.where((n) => n.openedAt != null).toList()
-      ..sort((a, b) => b.openedAt!.compareTo(a.openedAt!));
+    // The sections are the shelves, so they agree with the Library's chips.
+    final books = store.novels.toList()
+      ..sort(
+        (a, b) => (b.openedAt ?? b.addedAt).compareTo(a.openedAt ?? a.addedAt),
+      );
     final inProgress = [
-      for (final n in opened)
-        if ((n.progress ?? 0) > 0.001 && (n.progress ?? 0) < .999) n,
+      for (final n in books)
+        if (n.shelf == 'Reading') n,
     ];
     final finished = [
-      for (final n in opened)
-        if ((n.progress ?? 0) >= .999) n,
+      for (final n in books)
+        if (n.shelf == 'Completed') n,
     ];
     final recent = [
-      for (final n in opened)
-        if ((n.progress ?? 0) <= 0.001) n,
+      for (final n in books)
+        if (n.shelf == 'Plan to read' && n.openedAt != null) n,
     ];
     String date(LibraryNovel n) =>
-        MaterialLocalizations.of(context).formatMediumDate(n.openedAt!);
+        MaterialLocalizations.of(context)
+            .formatMediumDate(n.openedAt ?? n.addedAt);
     Widget resume(LibraryNovel n) => IconButton(
       tooltip: 'Resume ${n.title}',
       icon: const Icon(CupertinoIcons.play_circle_fill, size: 30),
@@ -35,7 +39,7 @@ extension _ReadingTab on _LibraryScreenState {
         ),
       ],
       slivers: [
-        if (opened.isEmpty)
+        if (inProgress.isEmpty && finished.isEmpty && recent.isEmpty)
           _empty(
             icon: CupertinoIcons.book,
             title: 'Every story leaves a trail',
@@ -52,7 +56,8 @@ extension _ReadingTab on _LibraryScreenState {
                   for (final n in inProgress)
                     _row(
                       n,
-                      subtitle: '${(n.progress! * 100).round()}% · ${date(n)}',
+                      subtitle:
+                          '${((n.progress ?? 0) * 100).round()}% · ${date(n)}',
                       progress: n.progress,
                       trailing: n.epub == null ? null : resume(n),
                     ),
