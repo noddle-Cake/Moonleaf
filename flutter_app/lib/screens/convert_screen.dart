@@ -46,6 +46,9 @@ class _ConvertScreenState extends State<ConvertScreen> {
   String? _exportTitle;
   String? _error;
   bool _detecting = false;
+
+  /// Whether a submit showed the fields' errors, so changes re-check them.
+  bool _checked = false;
   bool _starting = false;
   bool _saving = false;
   bool _polling = false;
@@ -129,6 +132,9 @@ class _ConvertScreenState extends State<ConvertScreen> {
         _job = null;
         _jobId = null;
       });
+      // Errors from an earlier submit are re-checked against the new
+      // details, so filled-in fields stop showing them.
+      if (_checked) _form.currentState?.validate();
     } catch (error) {
       _showError(error);
     } finally {
@@ -162,6 +168,7 @@ class _ConvertScreenState extends State<ConvertScreen> {
   }
 
   Future<void> _extract() async {
+    _checked = true;
     if (!_form.currentState!.validate()) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
@@ -406,7 +413,10 @@ class _ConvertScreenState extends State<ConvertScreen> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Create an EPUB'),
+        // Opened from a book's "Customize EPUB…", it edits that book.
+        title: Text(
+          widget.initialBook == null ? 'Create an EPUB' : 'Customize EPUB',
+        ),
         actions: [
           if (_service is NovelApi)
             IconButton(
