@@ -66,7 +66,8 @@ final _backKeys = {
 };
 
 enum FooterItem {
-  pageInChapter('Page in chapter'),
+  // Stored by name: the name stays although the item shows the book page.
+  pageInChapter('Page in book'),
   pagesLeftChapter('Pages left in chapter'),
   bookPercent('Book progress (%)'),
   timeLeftChapter('Time left in chapter'),
