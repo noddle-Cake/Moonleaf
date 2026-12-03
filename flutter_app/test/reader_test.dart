@@ -136,9 +136,26 @@ void main() {
     );
     add('OEBPS/title.xhtml', page('<h1>Classic</h1>'));
     add('OEBPS/imprint.xhtml', page('<p>An imprint.</p>'));
-    add('OEBPS/chapter-1.xhtml', page('<h2>I</h2><p>It began.</p>'));
+    add(
+      'OEBPS/chapter-1.xhtml',
+      page(
+        '<hgroup><h3>I</h3><p>The Eve of the War</p></hgroup>'
+        '<p>No one would have believed.</p>',
+      ),
+    );
     return Uint8List.fromList(ZipEncoder().encode(archive));
   }
+
+  test('a heading group\'s subtitle is part of the heading', () {
+    final doc = EpubDocument.parse(frontMatterBook());
+    final blocks = doc.chapters.last.blocks.whereType<TextBlock>().toList();
+    final subtitle = blocks.firstWhere((b) => b.text == 'The Eve of the War');
+    expect(subtitle.kind, BlockKind.heading);
+    expect(subtitle.level, 4);
+    final body = blocks.firstWhere((b) => b.text.startsWith('No one'));
+    expect(body.kind, BlockKind.paragraph);
+    expect(doc.chapters.last.title, isNot('The Eve of the War'));
+  });
 
   test('finds where the text begins after the front matter', () {
     expect(EpubDocument.parse(frontMatterBook()).bodyStart, 2);

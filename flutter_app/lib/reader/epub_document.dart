@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -839,6 +840,15 @@ class _Builder {
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
         _kind = BlockKind.heading;
         _level = int.parse(tag.substring(1));
+      // A subtitle in a heading group ("I" then "The Eve of the War") is
+      // part of the heading, one level below it, not a body paragraph.
+      case 'p' when node.parent?.localName == 'hgroup':
+        final heading = node.parent!.children
+            .map((c) => RegExp(r'^h([1-6])$').firstMatch(c.localName ?? ''))
+            .nonNulls
+            .firstOrNull;
+        _kind = BlockKind.heading;
+        _level = math.min(6, int.parse(heading?.group(1) ?? '3') + 1);
       case 'blockquote' || 'dd':
         _kind = BlockKind.quote;
         _depth += 1;
