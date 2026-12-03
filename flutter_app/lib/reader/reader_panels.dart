@@ -1576,16 +1576,22 @@ class _StepperState extends State<_Stepper> {
                     : () => widget.onChanged(_snap(value - widget.step)),
               ),
               Expanded(
-                child: Slider(
-                  value: value.clamp(widget.min, widget.max),
-                  min: widget.min,
-                  max: widget.max,
-                  divisions: ((widget.max - widget.min) / widget.step).round(),
-                  onChanged: (v) => setState(() => _drag = _snap(v)),
-                  onChangeEnd: (v) {
-                    setState(() => _drag = null);
-                    widget.onChanged(_snap(v));
-                  },
+                child: Semantics(
+                  label: widget.label,
+                  child: Slider(
+                    value: value.clamp(widget.min, widget.max),
+                    min: widget.min,
+                    max: widget.max,
+                    divisions: ((widget.max - widget.min) / widget.step)
+                        .round(),
+                    // Announced as the setting's value, not the slider's %.
+                    semanticFormatterCallback: (v) => widget.format(_snap(v)),
+                    onChanged: (v) => setState(() => _drag = _snap(v)),
+                    onChangeEnd: (v) {
+                      setState(() => _drag = null);
+                      widget.onChanged(_snap(v));
+                    },
+                  ),
                 ),
               ),
               IconButton(
@@ -1672,6 +1678,7 @@ class _ThemesSheet extends StatelessWidget {
           selected: selected,
           label: '$label theme',
           excludeSemantics: true,
+          onTap: () => settings.update((s) => s.palette = key),
           child: GestureDetector(
             onTap: () => settings.update((s) => s.palette = key),
             child: Column(
