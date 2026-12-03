@@ -51,7 +51,36 @@ void main() {
     await tester.tap(find.byKey(const Key('create-epub')));
     await tester.pumpAndSettle();
     expect(find.text('Add a book title.'), findsOneWidget);
+    expect(find.text('Create an EPUB'), findsOneWidget);
+    // Finding the book's details fills the fields and clears their errors.
+    await tester.enterText(
+      find.byKey(const Key('novel-url')),
+      'https://roliascan.com/manga/sample/',
+    );
+    await tester.ensureVisible(find.text('Find book details'));
+    await tester.tap(find.text('Find book details'));
+    await tester.pumpAndSettle();
+    expect(find.text('A Sample Novel'), findsWidgets);
+    expect(find.text('Add a book title.'), findsNothing);
+    expect(find.text('Enter a complete website URL.'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Customize EPUB opens a screen with that title', (tester) async {
+    final api = fakeApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: novelTheme(Brightness.light),
+        home: ConvertScreen(
+          service: api,
+          initialUrl: 'https://roliascan.com/manga/sample',
+          initialBook: const BookMetadata(title: 'A Sample Novel'),
+        ),
+      ),
+    );
+    expect(find.text('Customize EPUB'), findsOneWidget);
+    expect(find.text('Create an EPUB'), findsNothing);
   });
 
   testWidgets('detect, edit, extract and offer download on desktop', (
