@@ -28,6 +28,10 @@ abstract class SiteExtractor {
   /// of collecting chapters.
   bool get officialEpub => false;
 
+  /// Sites whose books are finished when published: they never gain
+  /// chapters, so checking every book for new chapters skips them.
+  bool get complete => false;
+
   Map<String, String> get requestHeaders => const {};
 
   /// The address to request for a page (for example with consent flags).
@@ -831,6 +835,8 @@ class StandardEbooksExtractor extends SiteExtractor {
   String get name => 'Standard Ebooks';
   @override
   bool get officialEpub => true;
+  @override
+  bool get complete => true;
 
   /// The book page is `/ebooks/<author>/<title>[/<translator>…]`; reading
   /// pages and downloads hang off it.

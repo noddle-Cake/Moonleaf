@@ -399,9 +399,12 @@ void main() {
     expect(store.find(url)!.newChapters, 0);
     await store.attachEpub(url, 'k.epub', meta, chapters: 13);
     expect(store.find(url)!.newChapters, 3);
-    expect(store.find(url)!.updatedAt, isNotNull);
+    final updated = store.find(url)!.updatedAt;
+    expect(updated, isNotNull);
+    // A check that found nothing new keeps the last real update.
     await store.attachEpub(url, 'k.epub', meta, chapters: 13);
-    expect(store.find(url)!.newChapters, 0);
+    expect(store.find(url)!.newChapters, 3);
+    expect(store.find(url)!.updatedAt, updated);
     final reloaded = await LibraryStore.load();
     expect(reloaded.find(url)!.chapterCount, 13);
     reloaded.dispose();
