@@ -164,7 +164,7 @@ class _FullDictionarySectionState extends State<FullDictionarySection> {
         final learning = WordList.instance.learning.length;
         final words = GroupedRow(
           key: const Key('settings-words'),
-          icon: CupertinoIcons.bookmark,
+          icon: CupertinoIcons.rectangle_stack,
           title: 'My Words',
           subtitle: 'Words you saved to learn, and a review',
           value: learning == 0 ? null : '$learning',
@@ -217,11 +217,11 @@ class _FullDictionarySectionState extends State<FullDictionarySection> {
           header: 'Dictionary',
           footer: full
               ? 'Hold a word while reading to see its meaning, and tap the '
-                    'bookmark to save it. Both dictionaries work offline; the '
-                    'full one knows more words. Wiktionary text is available '
+                    'Save to My Words to keep it. Both dictionaries work offline; '
+                    'the full one knows more words. Wiktionary text is available '
                     'under CC BY-SA 4.0.'
               : 'Hold a word while reading to see its meaning, and tap the '
-                    'bookmark to save it.',
+                    'Save to My Words to keep it.',
           children: [words, if (full) row],
         );
       },

@@ -1,4 +1,5 @@
 // Saving words from the dictionary and reviewing them in My Words.
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -62,9 +63,17 @@ void main() {
       () => Future.delayed(const Duration(milliseconds: 20)),
     );
     await tester.pumpAndSettle();
+    // My Words has its own icon; the bookmark means "bookmark this page".
+    Finder icon(IconData data) => find.descendant(
+      of: find.byKey(const Key('definition-sheet-save')),
+      matching: find.byIcon(data),
+    );
+    expect(icon(CupertinoIcons.rectangle_stack_badge_plus), findsOneWidget);
+    expect(icon(CupertinoIcons.bookmark), findsNothing);
     await tester.tap(find.byKey(const Key('definition-sheet-save')));
     await tester.pumpAndSettle();
     expect(words.find('lantern')?.book, 'A Book');
+    expect(icon(CupertinoIcons.rectangle_stack_fill), findsOneWidget);
     await tester.tap(find.byKey(const Key('definition-sheet-save')));
     await tester.pumpAndSettle();
     expect(words.contains('lantern'), isFalse);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -687,6 +688,13 @@ void main() {
       expect(voice.spoken, hasLength(1));
       expect(find.byKey(const Key('read-aloud-play')), findsOneWidget);
       expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byTooltip('Voice'),
+          matching: find.byIcon(CupertinoIcons.waveform),
+        ),
+        findsOneWidget,
+      );
 
       // Sentence after sentence: from the title page into chapter 1, then
       // onto its next page.
