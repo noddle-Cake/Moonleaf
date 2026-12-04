@@ -23,6 +23,8 @@ class LibraryNovel {
     this.shelfByHand = false,
     this.openedAt,
     this.epub,
+    this.audioFile,
+    this.recordedChapters,
     this.coverFile,
     this.progress,
     this.chapterCount,
@@ -40,6 +42,13 @@ class LibraryNovel {
 
   /// Key of the EPUB stored in the app for the in-app reader.
   final String? epub;
+  final String? audioFile;
+  final int? recordedChapters;
+  bool get recordingOutdated =>
+      audioFile != null &&
+      recordedChapters != null &&
+      chapterCount != recordedChapters;
+  String? get readingFile => recordingOutdated ? epub : audioFile ?? epub;
 
   /// Key of a cover image stored in the app (imported EPUBs).
   final String? coverFile;
@@ -91,6 +100,9 @@ class LibraryNovel {
     bool? shelfByHand,
     DateTime? openedAt,
     String? epub,
+    String? audioFile,
+    int? recordedChapters,
+    bool clearAudio = false,
     double? progress,
     int? chapterCount,
     int? newChapters,
@@ -107,6 +119,10 @@ class LibraryNovel {
     shelfByHand: shelfByHand ?? this.shelfByHand,
     openedAt: openedAt ?? this.openedAt,
     epub: epub ?? this.epub,
+    audioFile: clearAudio ? null : audioFile ?? this.audioFile,
+    recordedChapters: clearAudio
+        ? null
+        : recordedChapters ?? this.recordedChapters,
     coverFile: coverFile,
     progress: progress ?? this.progress,
     chapterCount: chapterCount ?? this.chapterCount,
@@ -125,6 +141,8 @@ class LibraryNovel {
     if (shelfByHand) 'shelfByHand': true,
     'openedAt': openedAt?.toIso8601String(),
     'epub': epub,
+    if (audioFile != null) 'audioFile': audioFile,
+    if (recordedChapters != null) 'recordedChapters': recordedChapters,
     'coverFile': coverFile,
     'progress': progress,
     'chapterCount': chapterCount,
@@ -145,6 +163,8 @@ class LibraryNovel {
         ? null
         : DateTime.parse(value['openedAt'] as String),
     epub: value['epub'] as String?,
+    audioFile: value['audioFile'] as String?,
+    recordedChapters: value['recordedChapters'] as int?,
     coverFile: value['coverFile'] as String?,
     progress: (value['progress'] as num?)?.toDouble(),
     chapterCount: value['chapterCount'] as int?,
@@ -311,6 +331,16 @@ class LibraryStore extends ChangeNotifier {
         updatedAt: grew || old.updatedAt == null ? DateTime.now() : null,
       );
     }
+  });
+
+  Future<void> setRecording(String url, String? file) => _change(() {
+    final index = _novels.indexWhere((n) => n.url == url);
+    if (index < 0) throw StateError('Book was removed');
+    _novels[index] = _novels[index].copyWith(
+      audioFile: file,
+      recordedChapters: _novels[index].chapterCount,
+      clearAudio: file == null,
+    );
   });
 
   Future<void> setProgress(String url, double progress) => _change(

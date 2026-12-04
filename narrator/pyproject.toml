@@ -5,10 +5,12 @@ requires-python = ">=3.11"
 dependencies = [
   "kokoro-onnx==0.4.9", "onnxruntime-gpu==1.22.0",
   "lxml>=5", "pysbd==0.3.4", "regex", "jsonschema", "numpy", "soundfile",
+  "fastapi>=0.115", "uvicorn>=0.30",
 ]
 
 [project.scripts]
 narrator = "moonleaf_narrator.render:main"
+narrator-service = "moonleaf_narrator.service:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -17,3 +19,6 @@ build-backend = "setuptools.build_meta"
 [tool.uv]
 # Both distributions install the same module. Use only the CUDA build.
 override-dependencies = ["onnxruntime; sys_platform == 'never'"]
+
+[tool.setuptools]
+packages = ["moonleaf_narrator"]

@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
+
+import 'library/audiobook_jobs.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -101,6 +106,9 @@ class _NovelAppState extends State<NovelApp> {
       fetchCovers: !kIsWeb,
     );
     _background = BackgroundDownloads(_downloads!, store);
+    if (BackgroundDownloads.supported) {
+      unawaited(AudiobookJobs.instance.resume(store));
+    }
     // Finish downloads that stopped when the app last closed.
     _downloads!.resumeUnfinished().catchError((Object _) => 0);
   }

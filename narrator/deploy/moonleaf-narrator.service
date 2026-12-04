@@ -1,0 +1,12 @@
+[Unit]
+Description=Moonleaf audiobook renderer
+After=network.target
+
+[Service]
+ExecStart=%h/.local/share/narrator/service-env/bin/narrator-service
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../library/audiobook_jobs.dart';
 import '../library/downloads.dart';
 import '../library/library_store.dart';
 import '../reader/full_dictionary.dart';
@@ -21,8 +22,10 @@ class BackgroundDownloads {
       if (call.method == 'cancel') {
         this.dictionary.cancel();
         await downloads.cancelAll();
+        await AudiobookJobs.instance.dismissActive();
       }
     });
+    AudiobookJobs.instance.addListener(_changed);
     downloads.addListener(_changed);
     this.dictionary.addListener(_changed);
   }
@@ -42,7 +45,8 @@ class BackgroundDownloads {
   bool get _dictionaryBusy => dictionary.status == DictionaryStatus.downloading;
 
   void _changed() {
-    if (!downloads.busy && !_dictionaryBusy) {
+    final audio = AudiobookJobs.instance.active;
+    if (!downloads.busy && !_dictionaryBusy && audio == null) {
       _later?.cancel();
       if (_shown) {
         _shown = false;
@@ -61,7 +65,10 @@ class BackgroundDownloads {
     var (title, text) = describe(downloads, store);
     var done = 0, total = 0;
     final percent = (dictionary.progress * 100).floor();
-    if (!downloads.busy) {
+    if (!downloads.busy && audio != null) {
+      title = store.find(audio.url)?.title ?? "Audiobook";
+      text = audio.detail;
+    } else if (!downloads.busy) {
       title = 'Downloading dictionary';
       text = '$percent% of $fullDictionarySize MB';
       done = percent;
@@ -109,6 +116,7 @@ class BackgroundDownloads {
   void dispose() {
     _later?.cancel();
     if (!supported) return;
+    AudiobookJobs.instance.removeListener(_changed);
     downloads.removeListener(_changed);
     dictionary.removeListener(_changed);
     _channel.setMethodCallHandler(null);

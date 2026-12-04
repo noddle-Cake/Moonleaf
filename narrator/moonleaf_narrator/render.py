@@ -9,6 +9,7 @@ import re
 import subprocess
 import uuid
 import wave
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +22,7 @@ from lxml import etree as ET
 
 from .casting import attribute, cast
 from .text import X, annotate
-from .voice import RATE, KokoroVoice, cached_clip, wait_for_gpu
+from .voice import RATE, KokoroVoice, XttsVoice, cached_clip, wait_for_gpu
 
 OP = "{http://www.idpf.org/2007/opf}"
 SM = "{http://www.w3.org/ns/SMIL}"
@@ -170,7 +171,7 @@ def make_audio(work, key, chapter, smil, speakers, voice, cache):
     return records, recipe, round(samples * 1000 / RATE), audio
 
 
-def render(args, source, work, book, cache, recipes):
+def render(args, source, work, book, cache, recipes, resources):
     opf = (
         xml(source.read("META-INF/container.xml"))
         .find(".//{*}rootfile")
@@ -228,7 +229,7 @@ def render(args, source, work, book, cache, recipes):
             chapters.append(Chapter(path, node, root, lines, roles))
     if not chapters:
         raise ValueError("No new narratable chapters")
-    speakers = cast(names, [c.attribution for c in chapters])
+    speakers = cast(names, [c.attribution for c in chapters], args.voice_engine)
     cast_record = {
         "format": "moonleaf.cast",
         "version": 1,
@@ -263,7 +264,11 @@ def render(args, source, work, book, cache, recipes):
     }
     record(folder + "/cast.json")
     wait_for_gpu()
-    voice = KokoroVoice(DATA / "models")
+    if args.voice_engine == "xtts-v2":
+        voice = XttsVoice(DATA, work)
+        resources.callback(voice.close)
+    else:
+        voice = KokoroVoice(DATA / "models")
     (recipes / "render.json").write_text(
         json.dumps(
             {
@@ -355,6 +360,7 @@ def main():
     cmd.add_argument("input", type=Path)
     cmd.add_argument("output", type=Path)
     cmd.add_argument("--attribution", choices=["ollama", "haiku"], default="ollama")
+    cmd.add_argument("--voice-engine", choices=["kokoro", "xtts-v2"], default="kokoro")
     cmd.add_argument("--model")
     cmd.add_argument("--key-file", default="~/.config/narrator/anthropic.key")
     cmd.add_argument(
@@ -381,18 +387,21 @@ def main():
         cache.mkdir(parents=True, exist_ok=True)
         book = str(uuid.uuid4())
         with (
+            ExitStack() as resources,
             ZipFile(args.input) as source,
             TemporaryDirectory(dir=args.output.parent) as tmp,
             TemporaryDirectory(dir=cache) as staging,
         ):
             recipes = Path(staging) / book
             recipes.mkdir()
-            result = render(args, source, Path(tmp), book, cache, recipes)
+            result = render(args, source, Path(tmp), book, cache, recipes, resources)
             subprocess.run(
                 ["java", "-jar", str(args.epubcheck), str(result)], check=True
             )
             recipes.rename(cache / book)
             result.replace(args.output)
+            if args.voice_engine == "xtts-v2":
+                (DATA / "models/xtts-v2/verified").touch()
     print(
         f"Rendered {args.output} in {monotonic() - start:.1f}s, {args.output.stat().st_size} bytes",
         flush=True,

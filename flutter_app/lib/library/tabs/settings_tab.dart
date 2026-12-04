@@ -108,6 +108,13 @@ extension _SettingsTab on _LibraryScreenState {
                 chevron: true,
                 onTap: _add,
               ),
+              if (BackgroundDownloads.supported)
+                GroupedRow(
+                  icon: CupertinoIcons.headphones,
+                  title: 'Audiobook Server',
+                  chevron: true,
+                  onTap: () => configureNarrator(context),
+                ),
               GroupedRow(
                 icon: CupertinoIcons.doc,
                 title: 'Open an EPUB File',

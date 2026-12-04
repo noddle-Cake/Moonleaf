@@ -7,6 +7,8 @@ import '../reader/epub_document.dart';
 import '../reader/reader_settings.dart';
 import '../ui/components.dart';
 import '../ui/tokens.dart';
+import '../platform/background.dart';
+import 'audiobook_controls.dart';
 import 'downloads.dart';
 import 'library_store.dart';
 import 'novel_cover.dart';
@@ -356,6 +358,8 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
           onPressed: () => _read(novel),
         ),
       if (hasBook) const SizedBox(height: 12),
+      if (hasBook && BackgroundDownloads.supported && status?.active != true)
+        AudiobookControls(store: store, book: novel),
       if (status != null) _downloadCard(status),
       if (status == null && !hasBook && !novel.isLocal)
         Card(
