@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,19 @@ class SilentVoice:
 
 
 class RendererTest(unittest.TestCase):
+    def test_long_xtts_passages_fit_the_token_window(self):
+        from types import SimpleNamespace
+        from moonleaf_narrator.xtts_worker import text_chunks
+
+        model = SimpleNamespace(
+            tokenizer=SimpleNamespace(encode=lambda text, lang: list(text)),
+            args=SimpleNamespace(gpt_max_text_tokens=42),
+        )
+        passage = "a" * 300 + " words follow"
+        chunks = list(text_chunks(passage, model))
+        self.assertTrue(all(0 < len(chunk) < 42 for chunk in chunks))
+        self.assertEqual("".join(chunks).replace(" ", ""), passage.replace(" ", ""))
+
     def test_sentence_ending_with_me(self):
         lines = annotate(document("<p>Stay with me. I need help.</p>"))
         self.assertEqual(
@@ -125,8 +139,14 @@ class RendererTest(unittest.TestCase):
                 source.writestr(
                     "OEBPS/new chapter.xhtml", ET.tostring(document("<p>Hello.</p>"))
                 )
-            args = Namespace(attribution="ollama", model="local", key_file=None)
+            args = Namespace(
+                attribution="ollama",
+                model="local",
+                key_file=None,
+                voice_engine="kokoro",
+            )
             with (
+                ExitStack() as resources,
                 ZipFile(path / "in.epub") as source,
                 patch("moonleaf_narrator.render.wait_for_gpu"),
                 patch(
@@ -137,7 +157,7 @@ class RendererTest(unittest.TestCase):
                     return_value={"0": "narration"},
                 ),
             ):
-                result = render(args, source, path, "book-id", path, path)
+                result = render(args, source, path, "book-id", path, path, resources)
             with ZipFile(result) as out:
                 self.assertEqual(out.infolist()[0].filename, "mimetype")
                 self.assertEqual(out.read("OEBPS/old.xhtml"), b"original chapter")

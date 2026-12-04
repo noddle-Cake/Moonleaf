@@ -127,7 +127,7 @@ Future<void> readNovel(
   bool instant = false,
   VoidCallback? onShown,
 }) async {
-  final key = novel.epub;
+  final key = novel.readingFile;
   if (key == null) return;
   // Read while the reader opens, rather than before.
   final bytes = readBook(key);
@@ -154,8 +154,8 @@ Future<void> readNovel(
       chapter: chapter,
       offset: offset,
       updates: bookSaved.stream
-          .where((saved) => saved == key)
-          .asyncMap((_) => readBook(key))
+          .where((saved) => saved == novel.epub)
+          .asyncMap((_) => readBook(store.find(novel.url)?.readingFile ?? key))
           .where((data) => data != null)
           .cast<Uint8List>(),
       downloading: downloading,
@@ -303,7 +303,7 @@ final _chapters = <String, Future<List<TocEntry>>>{};
 
 /// The contents of a novel's kept EPUB, parsed once and cached.
 Future<List<TocEntry>> loadChapters(LibraryNovel novel) {
-  final key = novel.epub;
+  final key = novel.readingFile;
   if (key == null) return Future.value(const []);
   return _chapters.putIfAbsent(key, () async {
     try {
@@ -320,7 +320,7 @@ Future<List<TocEntry>> loadChapters(LibraryNovel novel) {
 
 /// Saves the kept EPUB where the person chooses, for other reading apps.
 Future<void> exportEpub(BuildContext context, LibraryNovel novel) async {
-  final key = novel.epub;
+  final key = novel.readingFile;
   final bytes = key == null ? null : await readBook(key);
   if (!context.mounted) return;
   if (bytes == null) {
@@ -348,6 +348,7 @@ Future<void> forgetBook(LibraryNovel novel) async {
       _chapters.remove(novel.epub);
       await deleteBook(novel.epub!);
     }
+    if (novel.audioFile != null) await deleteBook(novel.audioFile!);
     if (novel.coverFile != null) await deleteBook(novel.coverFile!);
     await deleteData(chapterFolder(novel.url));
     await BookState.forget(novel.url);

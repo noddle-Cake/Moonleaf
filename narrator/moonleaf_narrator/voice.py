@@ -113,3 +113,38 @@ def cached_clip(cache, voice: Voice, text, preset, kind):
     if rate != RATE:
         raise ValueError("Unexpected clip sample rate")
     return key, audio
+
+
+class XttsVoice:
+    identity = "xtts-v2/6c2b0d7/coqui-0.27.5/en-seed1"
+
+    def __init__(self, data, work):
+        from pathlib import Path
+
+        self.pcm = work / "xtts.pcm"
+        self.process = subprocess.Popen(
+            [
+                str(data / "xtts-env/bin/python"),
+                str(Path(__file__).with_name("xtts_worker.py")),
+                str(data / "models/xtts-v2"),
+                str(self.pcm),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        if self.process.stdout.readline().strip() != "ready":
+            self.close()
+            raise RuntimeError("XTTS could not load. Check the model and runtime.")
+
+    def speak(self, text, preset):
+        self.process.stdin.write(json.dumps([text, preset]) + "\n")
+        self.process.stdin.flush()
+        if self.process.stdout.readline().strip() != "done":
+            raise RuntimeError("XTTS synthesis failed")
+        return np.fromfile(self.pcm, dtype="<f4")
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.wait()
+        self.process.stdout.close()

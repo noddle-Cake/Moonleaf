@@ -180,7 +180,34 @@ POOL = {
 }
 
 
-def cast(names, chapters):
+XTTS_PRESETS = {
+    "bf_alice": "Claribel Dervla",
+    "bm_george": "Damien Black",
+    "am_michael": "Andrew Chipper",
+    "bm_lewis": "Viktor Eka",
+    "am_fenrir": "Royston Min",
+    "bm_daniel": "Baldur Sanjin",
+    "bf_emma": "Ana Florence",
+    "af_bella": "Daisy Studious",
+    "bf_isabella": "Gracie Wise",
+    "af_nicole": "Alison Dietlinde",
+    "af_sarah": "Sofia Hellen",
+    "am_puck": "Craig Gutsy",
+    "bm_fable": "Adde Michal",
+    "am_onyx": "Gilberto Mathias",
+    "af_sky": "Tammie Ema",
+    "af_heart": "Asya Anara",
+    "bf_lily": "Brenda Stern",
+}
+
+
+def cast(names, chapters, engine="kokoro"):
+    def voice_spec(preset):
+        return {
+            "engine": engine,
+            "preset": XTTS_PRESETS[preset] if engine == "xtts-v2" else preset,
+        }
+
     counts = Counter(
         name
         for chapter in chapters
@@ -192,7 +219,7 @@ def cast(names, chapters):
         "Narrator": {
             "id": "narrator",
             "name": "Narrator",
-            "voice": {"engine": "kokoro", "preset": "bf_alice"},
+            "voice": voice_spec("bf_alice"),
         }
     }
     used = Counter()
@@ -207,6 +234,6 @@ def cast(names, chapters):
         speakers[name] = {
             "id": f"sp{len(speakers)}",
             "name": name,
-            "voice": {"engine": "kokoro", "preset": voice},
+            "voice": voice_spec(voice),
         }
     return speakers
