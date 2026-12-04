@@ -1,6 +1,6 @@
-# Moonleaf audiobook format v1 (proposed)
+# Moonleaf audiobook format v1
 
-An audiobook is an EPUB 3 publication containing the original reading order, sentence targets in the chapter XHTML, and a timed recording for each narrated chapter. A reader such as Thorium can play it using the package document and SMIL alone. Moonleaf also stores cast and attribution records so a reader can correct a performance later. The first decision that needs approval is the on-disk format described here.
+An audiobook is an EPUB 3 publication containing the original reading order, sentence targets in the chapter XHTML, and a timed recording for each narrated chapter. A reader such as Thorium can play it using the package document and SMIL alone. Moonleaf also stores cast and attribution records so a reader can correct a performance later.
 
 ## Package layout
 
@@ -26,7 +26,7 @@ All EPUB resource URLs are relative to the document containing the reference and
   <meta property="media:duration" refines="#mo-c1">0:00:02.480</meta>
   <meta property="media:active-class">moonleaf-speaking</meta>
   <link rel="record" href="moonleaf-audio/cast.json" media-type="application/json"/>
-  <link rel="record" refines="#ch1" href="moonleaf-audio/c1.json" media-type="application/json"/>
+  <link rel="record" href="moonleaf-audio/c1.json" media-type="application/json"/>
 </metadata>
 <manifest>
   <item id="ch1" href="chapter-00001.xhtml" media-type="application/xhtml+xml" media-overlay="mo-c1"/>
@@ -37,7 +37,7 @@ All EPUB resource URLs are relative to the document containing the reference and
 </manifest>
 ```
 
-Only the XHTML enters the spine. The JSON files are OPF-linked metadata records. Discover the cast record by its format discriminator below. Link the CSS from the narrated XHTML head. Reuse any existing package active class, otherwise choose an unused class name. Use a foreground and background color pair that remains legible on light and dark pages. Preserve one package-wide duration (sum of all overlay durations including publisher overlays) and one refined duration per SMIL item. Update the package's UTC `dcterms:modified` on each committed change. [EPUB 3.3 media overlays](https://www.w3.org/TR/epub-33/#sec-media-overlays) and [linked metadata](https://www.w3.org/TR/epub-33/#sec-link-elem).
+Only the XHTML enters the spine. The JSON files are publication-level OPF-linked metadata records. The cast index maps each chapter to its line record. Discover the cast record by its format discriminator below. Link the CSS from the narrated XHTML head. Reuse any existing package active class, otherwise choose an unused class name. Use a foreground and background color pair that remains legible on light and dark pages. Preserve one package-wide duration (sum of all overlay durations including publisher overlays) and one refined duration per SMIL item. Update the package's UTC `dcterms:modified` on each committed change. [EPUB 3.3 media overlays](https://www.w3.org/TR/epub-33/#sec-media-overlays) and [linked metadata](https://www.w3.org/TR/epub-33/#sec-link-elem).
 
 ## Sentence targets and the playback clock
 
