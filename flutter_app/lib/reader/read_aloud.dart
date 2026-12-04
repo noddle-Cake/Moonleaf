@@ -11,7 +11,13 @@ typedef Spoken = ({int chapter, int start, int end});
 /// onwards into the next chapters. The reader follows [current] to show
 /// and highlight what's being read.
 class ReadAloud extends ChangeNotifier {
-  ReadAloud({required this.chapters, required this.engine, this.onError});
+  ReadAloud({
+    required this.chapters,
+    required this.engine,
+    this.onError,
+    this.ranges,
+    this.voiceAt,
+  });
 
   /// The chapters' plain text. A function, so chapters added while the
   /// book downloads are read too.
@@ -22,6 +28,13 @@ class ReadAloud extends ChangeNotifier {
 
   /// Called when the voice fails, with the error.
   final void Function(Object error)? onError;
+
+  final List<TextRange>? Function(int chapter)? ranges;
+  final SpeechEngine? Function(int chapter, int start)? voiceAt;
+  SpeechEngine? _active;
+
+  List<TextRange> _ranges(int chapter, String text) =>
+      ranges?.call(chapter) ?? sentenceRanges(text);
 
   int _chapter = 0, _index = 0;
   List<TextRange> _sentences = const [];
@@ -80,7 +93,7 @@ class ReadAloud extends ChangeNotifier {
     _playing = false;
     _run++;
     notifyListeners();
-    await (await engine()).stop();
+    await _active?.stop();
   }
 
   /// Moves [by] sentences (negative to go back), crossing chapters.
@@ -102,7 +115,7 @@ class ReadAloud extends ChangeNotifier {
     }
     _index = to.clamp(0, _sentences.isEmpty ? 0 : _sentences.length - 1);
     notifyListeners();
-    await (await engine()).stop();
+    await _active?.stop();
     if (was) {
       _playing = true;
       unawaited(_loop(++_run));
@@ -113,7 +126,7 @@ class ReadAloud extends ChangeNotifier {
     final all = chapters();
     _chapter = chapter.clamp(0, all.isEmpty ? 0 : all.length - 1);
     _text = all.isEmpty ? '' : all[_chapter];
-    _sentences = sentenceRanges(_text);
+    _sentences = _ranges(_chapter, _text);
     _index = 0;
   }
 
@@ -121,7 +134,7 @@ class ReadAloud extends ChangeNotifier {
   bool _openNext() {
     final all = chapters();
     for (var c = _chapter + 1; c < all.length; c++) {
-      final sentences = sentenceRanges(all[c]);
+      final sentences = _ranges(c, all[c]);
       if (sentences.isEmpty) continue;
       _chapter = c;
       _text = all[c];
@@ -136,6 +149,8 @@ class ReadAloud extends ChangeNotifier {
     while (run == _run && _playing) {
       if (current == null && !_openNext()) {
         // The end of the book (or of what has downloaded so far).
+        await _active?.stop();
+        if (run != _run) return;
         _playing = false;
         notifyListeners();
         return;
@@ -143,8 +158,11 @@ class ReadAloud extends ChangeNotifier {
       final text = currentText;
       final next = _peek();
       try {
-        final voice = await engine();
+        final voice = voiceAt?.call(_chapter, current!.start) ?? await engine();
         if (run != _run) return;
+        if (_active != null && _active != voice) await _active!.stop();
+        if (run != _run) return;
+        _active = voice;
         if (next != null) voice.prepare(next);
         final start = current!.start;
         spokenTo.value = null;
@@ -179,7 +197,7 @@ class ReadAloud extends ChangeNotifier {
     }
     final all = chapters();
     for (var c = _chapter + 1; c < all.length; c++) {
-      final sentences = sentenceRanges(all[c]);
+      final sentences = _ranges(c, all[c]);
       if (sentences.isNotEmpty) {
         return all[c].substring(sentences.first.start, sentences.first.end);
       }
@@ -192,7 +210,7 @@ class ReadAloud extends ChangeNotifier {
     _disposed = true;
     _playing = false;
     _run++;
-    unawaited(engine().then((e) => e.stop()).catchError((Object _) {}));
+    unawaited(_active?.stop().catchError((Object _) {}));
     spokenTo.dispose();
     super.dispose();
   }

@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../platform/device.dart';
 import '../platform/read_aloud_notification.dart';
 import '../speech/speech.dart';
+import '../speech/recorded_speech.dart';
 import '../theme.dart';
 import '../ui/components.dart';
 import '../ui/tokens.dart';
@@ -332,6 +333,7 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// Reading the book aloud, while the player is shown.
   ReadAloud? _aloud;
+  RecordedSpeech? _recording;
   ReadAloudNotification? _aloudNote;
   Spoken? _followed;
 
@@ -2423,6 +2425,24 @@ class _ReaderScreenState extends State<ReaderScreen>
     final aloud = ReadAloud(
       chapters: () => [for (final c in doc.chapters) c.plainText],
       engine: Speech.instance.engine,
+      ranges: (c) {
+        final clips = doc.chapters[c].overlay;
+        return clips.isEmpty
+            ? null
+            : [for (final clip in clips) (start: clip.start, end: clip.end)];
+      },
+      voiceAt: (c, start) {
+        final clip = doc.chapters[c].overlay
+            .where((clip) => clip.start == start)
+            .firstOrNull;
+        if (clip == null) return null;
+        final recording = _recording ??= RecordedSpeech(
+          (path) => doc.resource(path),
+        );
+        return recording
+          ..selected = clip
+          ..rate = Speech.instance.rate;
+      },
       onError: (_) => _toast(
         'Read Aloud stopped: the voice isn’t available. Try another voice.',
       ),
@@ -2491,6 +2511,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     aloud.removeListener(_aloudChanged);
     aloud.spokenTo.removeListener(_aloudSpoke);
     aloud.dispose();
+    unawaited(_recording?.dispose());
+    _recording = null;
     _aloudNote?.dispose();
     _aloudNote = null;
     _followed = null;
