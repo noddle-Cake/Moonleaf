@@ -54,6 +54,13 @@ class RendererTest(unittest.TestCase):
             )
             self.assertEqual(line.text, text)
 
+    def test_target_starts_before_trimmed_leading_break(self):
+        root = document("<p><span><br/>A sentence.<br/></span></p>")
+        (line,) = annotate(root)
+        (element,) = root.xpath("//*[@id=$key]", key=line.targets[0][0])
+        self.assertEqual(element[0].tag, X + "br")
+        self.assertEqual("".join(element.itertext()), line.text)
+
     def test_mixed_speaker_offsets_and_measured_clip_clock(self):
         root = document("<p>🌙 She thought <em>go now!</em></p>")
         lines = annotate(root)

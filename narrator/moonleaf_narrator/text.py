@@ -87,6 +87,7 @@ def annotate(root):
     original = "".join(body.itertext())
     ids = set(root.xpath("//@id"))
     count = 0
+    created = []
     sentences = []
     slots = []
 
@@ -180,6 +181,7 @@ def annotate(root):
                     target.tail, nodes[-1].tail = nodes[-1].tail, None
                     target.extend(nodes)
                 target.set("id", next_id())
+                created.append(target)
                 line.targets.append((target.get("id"), end))
         # Discard temporary text wrappers after building each final range.
         # Elements such as <time> with no datetime only permit text children.
@@ -230,6 +232,18 @@ def annotate(root):
     lang = root.get(LANG, root.get("lang", "en")).split("-")[0]
     visit(body, False, lang)
     flush(lang)
+    # A sentence can fill a publisher span padded with line breaks. Target the
+    # whole span so its anchor precedes the leading break trimmed by Moonleaf.
+    for target in created:
+        parent = target.getparent()
+        if (
+            parent.tag == X + "span"
+            and "id" not in parent.attrib
+            and not parent.text
+            and parent[0].tag == X + "br"
+            and all((n is target or n.tag == X + "br") and not n.tail for n in parent)
+        ):
+            parent.set("id", target.attrib.pop("id"))
     if "".join(body.itertext()) != original:
         raise ValueError("Annotation changed chapter text")
     return sentences
