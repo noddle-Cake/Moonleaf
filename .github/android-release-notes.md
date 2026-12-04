@@ -1,5 +1,7 @@
 ## What’s new
 
+- Read Aloud plays embedded audiobook recordings offline and follows each sentence across page turns.
+
 - Read Aloud turns the page as soon as the voice reaches the next page, even mid-sentence.
 - While reading aloud, the volume buttons set the volume.
 - On the 5820, the new narrator command can create a full-cast EPUB for offline listening in a Media Overlays reader.

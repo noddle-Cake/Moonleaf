@@ -7,6 +7,8 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
+import 'media_overlay.dart';
+
 /// Inline formatting for a run of text inside a [TextBlock].
 class TextRun {
   const TextRun(
@@ -109,6 +111,7 @@ class Chapter {
   final int index;
   final String path;
   final List<Block> blocks;
+  List<OverlayClip> overlay = const [];
 
   /// Element id → chapter character offset, for links and contents entries.
   final Map<String, int> anchors;
@@ -293,7 +296,29 @@ class EpubDocument {
       final path = href(item);
       final source = read(path);
       if (source == null) continue;
-      chapters.add(_Builder(path, files).build(chapters.length, source));
+      final chapter = _Builder(path, files).build(chapters.length, source);
+      final smil = manifest[item.getAttribute('media-overlay')];
+      if (smil != null) {
+        try {
+          final overlayPath = href(smil);
+          final body = read(overlayPath);
+          if (body != null) {
+            chapter.overlay = parseOverlay(
+              body,
+              overlayPath,
+              path,
+              chapter.plainText,
+              chapter.anchors,
+              files.containsKey,
+            );
+          }
+        } on FormatException {
+          // Keep the text readable when a publisher overlay is malformed.
+        } on XmlException {
+          // The live voice can read a chapter with invalid SMIL.
+        }
+      }
+      chapters.add(chapter);
     }
     if (chapters.isEmpty) {
       throw const FormatException('This EPUB has no readable chapters.');
