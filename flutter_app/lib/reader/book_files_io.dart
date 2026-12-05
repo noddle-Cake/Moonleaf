@@ -34,6 +34,28 @@ Future<Uint8List?> readBook(String key) async {
   return await file.exists() ? file.readAsBytes() : null;
 }
 
+Future<({String path, int size, DateTime modified})?> bookLocation(
+  String key,
+) async {
+  final file = File('${(await _dir('books')).path}/${_safe(key)}');
+  final stat = await file.stat();
+  if (stat.type != FileSystemEntityType.file) return null;
+  return (path: file.path, size: stat.size, modified: stat.modified);
+}
+
+Future<String> copyBook(String id, String path) async {
+  final dir = await _dir('books');
+  final key = '${_safe(id)}.epub';
+  final staging = await dir.createTemp('import-');
+  try {
+    final file = await File(path).copy('${staging.path}/book');
+    await file.rename('${dir.path}/$key');
+    return key;
+  } finally {
+    await staging.delete(recursive: true);
+  }
+}
+
 Future<void> deleteBook(String key) async {
   final file = File('${(await _dir('books')).path}/${_safe(key)}');
   if (await file.exists()) await file.delete();
