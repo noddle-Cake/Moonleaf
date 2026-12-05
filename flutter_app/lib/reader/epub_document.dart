@@ -136,13 +136,13 @@ class EpubDocument {
     this.language,
     this.chapters,
     this.toc,
-    this._files,
+    this.resource,
     this.coverPath,
   );
   final String title, author, language;
   final List<Chapter> chapters;
   final List<TocEntry> toc;
-  final Map<String, ArchiveFile> _files;
+  final Uint8List? Function(String path) resource;
   final String? coverPath;
 
   /// The chapter where the book's text begins, after front matter such as
@@ -161,12 +161,6 @@ class EpubDocument {
   late final int length = chapters.isEmpty
       ? 0
       : chapterStarts.last + chapters.last.length;
-
-  Uint8List? resource(String path) {
-    final file = _files[path];
-    if (file == null) return null;
-    return Uint8List.fromList(file.content as List<int>);
-  }
 
   Uint8List? get cover => coverPath == null ? null : resource(coverPath!);
 
@@ -220,6 +214,33 @@ class EpubDocument {
     } catch (_) {
       throw const FormatException('This file is not a valid EPUB.');
     }
+    return _parseArchive(archive);
+  }
+
+  /// Keep only the ZIP index in memory. Reads after parsing reopen the file at
+  /// the selected resource, so the document can cross isolates without a handle.
+  static EpubDocument parseFile(String path) {
+    final input = InputFileStream(path);
+    try {
+      final decoder = ZipDecoder();
+      final archive = decoder.decodeStream(input);
+      final resources = _FileResources(path, {
+        for (final header in decoder.directory.fileHeaders)
+          header.file!.filename: header,
+      });
+      for (final header in resources.entries.values) {
+        header.file = null;
+      }
+      return _parseArchive(archive, resources.read);
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  static EpubDocument _parseArchive(
+    Archive archive, [
+    Uint8List? Function(String)? resource,
+  ]) {
     final files = {
       for (final f in archive.files)
         if (f.isFile) f.name: f,
@@ -330,7 +351,7 @@ class EpubDocument {
       meta('language'),
       chapters,
       [],
-      files,
+      resource ?? (path) => files[path]?.readBytes(),
       coverPath,
     );
     final nav = manifest.values
@@ -454,6 +475,26 @@ class EpubDocument {
       }
     }
     return document;
+  }
+}
+
+class _FileResources {
+  const _FileResources(this.path, this.entries);
+  final String path;
+  final Map<String, ZipFileHeader> entries;
+
+  Uint8List? read(String name) {
+    final header = entries[name];
+    if (header == null) return null;
+    final input = InputFileStream(path);
+    try {
+      input.setPosition(header.localHeaderOffset);
+      final entry = ZipFile(header)..read(input);
+      if (entry.filename != name) return null;
+      return entry.getStream().toUint8List();
+    } finally {
+      input.closeSync();
+    }
   }
 }
 

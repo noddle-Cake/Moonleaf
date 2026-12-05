@@ -203,7 +203,13 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
         future: _chaptersOf(novel),
         builder: (context, snapshot) {
           final chapters = snapshot.data ?? const <TocEntry>[];
-          return _page(novel, status, chapters, snapshot.hasData);
+          return _page(
+            novel,
+            status,
+            chapters,
+            snapshot.hasData,
+            snapshot.hasError,
+          );
         },
       );
     },
@@ -232,6 +238,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
     DownloadStatus? status,
     List<TocEntry> chapters,
     bool loaded,
+    bool chapterError,
   ) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -467,6 +474,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
             ),
           ],
         ),
+      if (chapterError) const Text('Could not read the chapter list.'),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -491,7 +499,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
                 padding: EdgeInsets.fromLTRB(side, 16, side, 0),
                 sliver: SliverList.list(children: top),
               ),
-              if (hasBook && !loaded)
+              if (hasBook && !loaded && !chapterError)
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.all(32),

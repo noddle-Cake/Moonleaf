@@ -1,5 +1,6 @@
 ## What’s new
 
+- Large audiobooks open from device storage. Moonleaf loads the audio for the chapter you are playing.
 - Request a full-cast audiobook from a book’s Details page. Choose Kokoro or XTTS-v2, follow the recording progress, then listen offline.
 - Read Aloud plays embedded audiobook recordings offline and follows each sentence across page turns.
 - Read Aloud turns the page as soon as the voice reaches the next page, even mid-sentence.

@@ -31,6 +31,8 @@ import 'typesetter.dart';
 
 part 'reader_panels.dart';
 
+typedef DocumentLoader = Future<EpubDocument?> Function();
+
 /// Opens a book in the reader. The reader appears at once, showing the last
 /// page read (or a skeleton page) while the book is read and parsed.
 /// Returns false if it could not be opened (an error message has been shown).
@@ -42,12 +44,14 @@ part 'reader_panels.dart';
 Future<bool> openReader(
   BuildContext context, {
   required String bookId,
-  required FutureOr<Uint8List?> bytes,
+  FutureOr<Uint8List?> bytes,
+  DocumentLoader? loadDocument,
   bool ereaderApp = false,
   void Function(double progress)? onProgress,
   int? chapter,
   int? offset,
   Stream<Uint8List>? updates,
+  Stream<DocumentLoader>? documentUpdates,
   ValueListenable<bool>? downloading,
   bool instant = false,
   String missing = 'This book could not be found.',
@@ -66,8 +70,12 @@ Future<bool> openReader(
     );
   }
   Widget loader(BuildContext _) => _ReaderLoader(
-    bookId: bookId,
-    bytes: bytes,
+    loadDocument:
+        loadDocument ??
+        () async {
+          final data = await bytes;
+          return data == null ? null : parseEpubCached(bookId, data);
+        },
     missing: missing,
     onFailed: (message) {
       opened = false;
@@ -86,6 +94,7 @@ Future<bool> openReader(
       initialChapter: chapter,
       initialOffset: offset,
       updates: updates,
+      documentUpdates: documentUpdates,
       downloading: downloading,
       placeholder: placeholder,
     ),
@@ -118,15 +127,13 @@ Future<bool> openReader(
 /// Reads and parses the book, showing [placeholder] until it's ready.
 class _ReaderLoader extends StatefulWidget {
   const _ReaderLoader({
-    required this.bookId,
-    required this.bytes,
+    required this.loadDocument,
     required this.missing,
     required this.onFailed,
     required this.builder,
     required this.placeholder,
   });
-  final String bookId;
-  final FutureOr<Uint8List?> bytes;
+  final DocumentLoader loadDocument;
   final String missing;
   final void Function(String message) onFailed;
   final Widget Function(EpubDocument document, Widget placeholder) builder;
@@ -148,11 +155,10 @@ class _ReaderLoaderState extends State<_ReaderLoader> {
   Future<void> _open() async {
     String? failure;
     try {
-      final bytes = await widget.bytes;
-      if (bytes == null) {
+      final document = await widget.loadDocument();
+      if (document == null) {
         failure = widget.missing;
       } else {
-        final document = await parseEpubCached(widget.bookId, bytes);
         if (mounted) setState(() => _document = document);
         return;
       }
@@ -230,6 +236,7 @@ class ReaderScreen extends StatefulWidget {
     this.initialChapter,
     this.initialOffset,
     this.updates,
+    this.documentUpdates,
     this.downloading,
     this.placeholder,
   });
@@ -242,6 +249,7 @@ class ReaderScreen extends StatefulWidget {
   /// Newer versions of the book while it downloads. The reader adds their
   /// chapters without losing the place.
   final Stream<Uint8List>? updates;
+  final Stream<DocumentLoader>? documentUpdates;
 
   /// Whether more chapters are on their way.
   final ValueListenable<bool>? downloading;
@@ -259,8 +267,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late EpubDocument _doc = widget.document;
   EpubDocument get doc => _doc;
-  StreamSubscription<Uint8List>? _updates;
-  Uint8List? _nextBytes;
+  StreamSubscription<DocumentLoader>? _updates;
+  DocumentLoader? _nextDocument;
   bool _parsing = false;
 
   /// More chapters are downloading.
@@ -351,8 +359,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     // then change the volume instead of turning pages.
     HardwareKeyboard.instance.addHandler(_hardwareKey);
     _counts = List.filled(doc.chapters.length, null);
-    _updates = widget.updates?.listen((bytes) {
-      _nextBytes = bytes;
+    final updates =
+        widget.documentUpdates ??
+        widget.updates?.map(
+          (bytes) =>
+              () => parseEpub(bytes),
+        );
+    _updates = updates?.listen((load) {
+      _nextDocument = load;
       _takeUpdate();
     });
     widget.downloading?.addListener(_rebuild);
@@ -364,12 +378,12 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (_parsing) return;
     _parsing = true;
     try {
-      while (_nextBytes != null && mounted) {
-        final bytes = _nextBytes!;
-        _nextBytes = null;
+      while (_nextDocument != null && mounted) {
+        final load = _nextDocument!;
+        _nextDocument = null;
         try {
-          final next = await parseEpub(bytes);
-          if (mounted) _replaceDocument(next);
+          final next = await load();
+          if (mounted && next != null) _replaceDocument(next);
         } catch (_) {}
       }
     } finally {

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:file_saver/file_saver.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,9 +14,12 @@ import '../reader/epub_document.dart';
 import '../reader/reader_screen.dart';
 import '../reader/reader_settings.dart';
 import '../reader/reader_snapshot.dart';
+import 'book_fingerprint.dart';
 import 'chapter_store.dart';
 import 'downloads.dart';
 import 'library_store.dart';
+
+export 'book_fingerprint.dart' show bookFingerprint;
 
 bool ereaderAppearance(LibraryStore store) =>
     store.appearance == AppAppearance.ereaderLight ||
@@ -26,23 +30,6 @@ void _say(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
-}
-
-/// Stable identifier for imported files, so importing twice finds the book.
-String bookFingerprint(List<int> bytes) {
-  // Two 32-bit FNV-1a hashes; the arithmetic stays exact on the web too.
-  int mix(int hash, int byte) {
-    hash = (hash ^ byte) & 0xFFFFFFFF;
-    return (((hash << 24) & 0xFFFFFFFF) + hash * 403) & 0xFFFFFFFF;
-  }
-
-  var a = 0x811c9dc5, b = 0x050c5d1f;
-  final step = bytes.length > 4 << 20 ? bytes.length ~/ (1 << 20) : 1;
-  for (var i = 0; i < bytes.length; i += step) {
-    a = mix(a, bytes[i]);
-    b = mix(b, bytes[bytes.length - 1 - i]);
-  }
-  return '${bytes.length.toRadixString(36)}-${a.toRadixString(36)}${b.toRadixString(36)}';
 }
 
 /// The book open in the reader, kept until the reader is closed, so the app
@@ -116,6 +103,32 @@ Future<void> _setReading(String? id) async {
   } catch (_) {}
 }
 
+// The index and reader can request the same large document concurrently.
+({String path, int size, DateTime modified})? _lastFile;
+Future<EpubDocument>? _fileDocument;
+
+Future<EpubDocument?> _readDocument(String bookId, String key) async {
+  if (persistentBooks) {
+    final location = await bookLocation(key);
+    if (location == null) return null;
+    if (location == _lastFile) return _fileDocument!;
+    final parse = compute(EpubDocument.parseFile, location.path);
+    _lastFile = location;
+    _fileDocument = parse;
+    try {
+      return await parse;
+    } catch (_) {
+      if (_fileDocument == parse) {
+        _lastFile = null;
+        _fileDocument = null;
+      }
+      rethrow;
+    }
+  }
+  final bytes = await readBook(key);
+  return bytes == null ? null : await parseEpubCached(bookId, bytes);
+}
+
 /// Opens a library book in the reader and keeps its progress in the library.
 Future<void> readNovel(
   BuildContext context,
@@ -129,8 +142,6 @@ Future<void> readNovel(
 }) async {
   final key = novel.readingFile;
   if (key == null) return;
-  // Read while the reader opens, rather than before.
-  final bytes = readBook(key);
   // Saved while the book opens, rather than before.
   unawaited(store.opened(novel.url, reading: true).catchError((Object _) {}));
   // While the book downloads, the reader shows chapters as they arrive.
@@ -144,7 +155,7 @@ Future<void> readNovel(
     await openReader(
       context,
       bookId: novel.url,
-      bytes: bytes,
+      loadDocument: () => _readDocument(novel.url, key),
       instant: instant,
       onShown: onShown,
       missing: persistentBooks
@@ -153,11 +164,15 @@ Future<void> readNovel(
       ereaderApp: ereaderAppearance(store),
       chapter: chapter,
       offset: offset,
-      updates: bookSaved.stream
+      documentUpdates: bookSaved.stream
           .where((saved) => saved == novel.epub)
-          .asyncMap((_) => readBook(store.find(novel.url)?.readingFile ?? key))
-          .where((data) => data != null)
-          .cast<Uint8List>(),
+          .map(
+            (_) =>
+                () => _readDocument(
+                  novel.url,
+                  store.find(novel.url)?.readingFile ?? key,
+                ),
+          ),
       downloading: downloading,
       onProgress: (p) {
         if ((p - (store.find(novel.url)?.progress ?? -1)).abs() > .0005) {
@@ -240,21 +255,29 @@ Future<void> followChapters(String id, Uint8List bytes, String? startAt) async {
 /// opens it.
 Future<void> importEpub(BuildContext context, LibraryStore store) async {
   final PlatformFile? file;
-  final Uint8List bytes;
   try {
     file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['epub'],
     );
     if (file == null) return;
-    bytes = await file.readAsBytes();
   } catch (_) {
     if (context.mounted) _say(context, 'That file could not be opened.');
     return;
   }
+  final path = persistentBooks ? file.path : null;
+  Uint8List? bytes;
   final EpubDocument doc;
+  final String fingerprint;
   try {
-    doc = await parseEpub(bytes);
+    if (path != null) {
+      fingerprint = await compute(fileFingerprint, path);
+      doc = await compute(EpubDocument.parseFile, path);
+    } else {
+      bytes = await file.readAsBytes();
+      fingerprint = bookFingerprint(bytes);
+      doc = await parseEpub(bytes);
+    }
   } catch (error) {
     if (context.mounted) {
       _say(
@@ -266,11 +289,13 @@ Future<void> importEpub(BuildContext context, LibraryStore store) async {
     }
     return;
   }
-  final id = 'epub:${bookFingerprint(bytes)}';
+  final id = 'epub:$fingerprint';
   try {
     final existing = store.find(id);
     if (existing == null) {
-      final key = await saveBook(id, bytes);
+      final key = path == null
+          ? await saveBook(id, bytes!)
+          : await copyBook(id, path);
       String? cover;
       final art = doc.cover;
       if (art != null && art.length < 12 << 20) {
@@ -307,13 +332,13 @@ Future<List<TocEntry>> loadChapters(LibraryNovel novel) {
   if (key == null) return Future.value(const []);
   return _chapters.putIfAbsent(key, () async {
     try {
-      final bytes = await readBook(key);
-      if (bytes == null) throw StateError('missing');
-      return (await parseEpub(bytes)).toc;
+      final document = await _readDocument(novel.url, key);
+      if (document == null) throw StateError('Book is missing');
+      return document.toc;
     } catch (_) {
       // Don't cache failures, so the next visit tries again.
       _chapters.remove(key);
-      return const <TocEntry>[];
+      rethrow;
     }
   });
 }
@@ -321,9 +346,10 @@ Future<List<TocEntry>> loadChapters(LibraryNovel novel) {
 /// Saves the kept EPUB where the person chooses, for other reading apps.
 Future<void> exportEpub(BuildContext context, LibraryNovel novel) async {
   final key = novel.readingFile;
-  final bytes = key == null ? null : await readBook(key);
+  final location = key == null ? null : await bookLocation(key);
+  final bytes = key == null || location != null ? null : await readBook(key);
   if (!context.mounted) return;
-  if (bytes == null) {
+  if (bytes == null && location == null) {
     _say(context, 'Download the book first.');
     return;
   }
@@ -331,6 +357,7 @@ Future<void> exportEpub(BuildContext context, LibraryNovel novel) async {
     final path = await FileSaver.instance.saveAs(
       name: novel.title.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_'),
       bytes: bytes,
+      filePath: location?.path,
       fileExtension: 'epub',
       mimeType: MimeType.custom,
       customMimeType: 'application/epub+zip',

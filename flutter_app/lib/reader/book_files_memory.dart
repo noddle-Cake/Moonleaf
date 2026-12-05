@@ -17,6 +17,12 @@ Future<String> saveBook(
 
 Future<Uint8List?> readBook(String key) async => _books[key];
 
+Future<({String path, int size, DateTime modified})?> bookLocation(
+  String key,
+) async => null;
+Future<String> copyBook(String id, String path) =>
+    throw UnsupportedError('Local file needed');
+
 Future<void> deleteBook(String key) async => _books.remove(key);
 
 Future<String> saveFont(String name, Uint8List bytes) async {
