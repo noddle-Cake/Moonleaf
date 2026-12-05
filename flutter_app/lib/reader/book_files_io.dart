@@ -46,7 +46,7 @@ Future<({String path, int size, DateTime modified})?> bookLocation(
 Future<String> copyBook(String id, String path) async {
   final dir = await _dir('books');
   final key = '${_safe(id)}.epub';
-  final staging = await Directory('${dir.path}/import-').createTemp();
+  final staging = await dir.createTemp('import-');
   try {
     final file = await File(path).copy('${staging.path}/book');
     await file.rename('${dir.path}/$key');
