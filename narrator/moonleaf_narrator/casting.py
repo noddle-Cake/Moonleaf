@@ -110,7 +110,7 @@ def request_roles(provider, model, payload, keyfile):
     return roles
 
 
-def attribute(lines, names, cache, provider, model, keyfile):
+def attribute(lines, names, cache, provider, model, keyfile, *, on_batch=None):
     batches = []
     batch = []
     size = 0
@@ -127,7 +127,9 @@ def attribute(lines, names, cache, provider, model, keyfile):
         batches.append(batch)
     result = [[] for _ in lines]
     context = []
-    for batch in batches:
+    for number, batch in enumerate(batches, 1):
+        if on_batch is not None:
+            on_batch(number, len(batches))
         payload = {
             "known": list(names),
             "previous": context,

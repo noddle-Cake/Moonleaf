@@ -221,14 +221,28 @@ def render(args, source, work, book, cache, recipes, resources):
         root = xml(source.read(path))
         lines = annotate(root)
         if lines:
-            wait_for_gpu()
-            print("Attributing", path, flush=True)
-            roles = attribute(
-                lines, names, cache, args.attribution, args.model, args.key_file
-            )
-            chapters.append(Chapter(path, node, root, lines, roles))
+            chapters.append(Chapter(path, node, root, lines, []))
     if not chapters:
         raise ValueError("No new narratable chapters")
+    for index, chapter in enumerate(chapters, 1):
+        wait_for_gpu()
+
+        def report(section, total):
+            print(
+                f"Assigning speakers · chapter {index} of {len(chapters)}"
+                f" · section {section} of {total}",
+                flush=True,
+            )
+
+        chapter.attribution = attribute(
+            chapter.lines,
+            names,
+            cache,
+            args.attribution,
+            args.model,
+            args.key_file,
+            on_batch=report,
+        )
     speakers = cast(names, [c.attribution for c in chapters], args.voice_engine)
     cast_record = {
         "format": "moonleaf.cast",
@@ -264,6 +278,7 @@ def render(args, source, work, book, cache, recipes, resources):
     }
     record(folder + "/cast.json")
     wait_for_gpu()
+    print("Loading voices", flush=True)
     if args.voice_engine == "xtts-v2":
         voice = XttsVoice(DATA, work)
         resources.callback(voice.close)
