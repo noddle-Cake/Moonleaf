@@ -3,7 +3,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -22,6 +22,31 @@ def upload(book, digest):
 
 
 class QueueTest(unittest.IsolatedAsyncioTestCase):
+    async def test_speaker_progress_is_visible_before_render_finishes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = Path(folder)
+            service.store(
+                job / "status.json", {"engine": "kokoro", "attribution": "ollama"}
+            )
+            (job / "result.epub").write_bytes(b"finished")
+
+            async def output():
+                for section in (1, 2):
+                    detail = (
+                        f"Assigning speakers · chapter 3 of 12 · section {section} of 2"
+                    )
+                    yield (detail + "\n").encode()
+                    self.assertEqual(service.status(job)["detail"], detail)
+                    self.assertIn(detail, (job / "render.log").read_text())
+
+            proc = AsyncMock(returncode=0, stdout=output())
+            proc.wait.return_value = 0
+            with patch.object(
+                service.asyncio, "create_subprocess_exec", return_value=proc
+            ):
+                await service.render_job(job)
+            self.assertEqual(service.status(job)["state"], "ready")
+
     async def test_retry_has_one_job_and_cannot_replace_its_book(self):
         with (
             tempfile.TemporaryDirectory() as folder,

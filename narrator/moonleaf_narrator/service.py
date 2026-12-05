@@ -56,15 +56,15 @@ async def render_job(job):
         *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
     )
     try:
-        with (job / "render.log").open("wb") as log:
+        with (job / "render.log").open("wb", buffering=0) as log:
             async for line in proc.stdout:
                 log.write(line)
                 message = line.decode(errors="replace").strip()
-                if message.startswith("Attributing "):
-                    update(
-                        "rendering",
-                        "Assigning speakers · " + message.removeprefix("Attributing "),
-                    )
+                if message.startswith("Assigning speakers · chapter ") or message in {
+                    "Waiting for the transcode to finish",
+                    "Loading voices",
+                }:
+                    update("rendering", message)
                 elif m := re.match(r"Recording (\d+)/(\d+) ", message):
                     update("rendering", f"Recording chapter {m[1]} of {m[2]}")
         if await proc.wait():

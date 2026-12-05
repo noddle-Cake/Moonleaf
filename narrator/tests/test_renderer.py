@@ -38,6 +38,32 @@ class RendererTest(unittest.TestCase):
         self.assertTrue(all(0 < len(chunk) < 42 for chunk in chunks))
         self.assertEqual("".join(chunks).replace(" ", ""), passage.replace(" ", ""))
 
+    def test_attribution_reports_each_batch_including_cached_work(self):
+        lines = annotate(document("<p>Hello.</p>" * 20))
+
+        def roles(provider, model, payload, keyfile):
+            return {str(span["i"]): "narration" for span in payload["spans"]}
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch(
+                "moonleaf_narrator.casting.request_roles", side_effect=roles
+            ) as provider,
+        ):
+            for _ in range(2):
+                batches = []
+                attribute(
+                    lines,
+                    {},
+                    Path(tmp),
+                    "ollama",
+                    "local",
+                    None,
+                    on_batch=lambda i, n: batches.append((i, n)),
+                )
+                self.assertEqual(batches, [(1, 2), (2, 2)])
+            self.assertEqual(provider.call_count, 2)
+
     def test_sentence_ending_with_me(self):
         lines = annotate(document("<p>Stay with me. I need help.</p>"))
         self.assertEqual(
