@@ -8,6 +8,13 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// A chapter that only paying or signed-in readers can open. A download
+/// stops before it and keeps the chapters it already has, and checking for
+/// new chapters tries it again later.
+class LockedChapterException extends ApiException {
+  const LockedChapterException(super.message);
+}
+
 class BookMetadata {
   const BookMetadata({
     this.title = '',

@@ -14,6 +14,11 @@ class ExtractionError(ValueError):
     """The page does not contain the expected novel data."""
 
 
+class LockedChapterError(ExtractionError):
+    """A chapter only paying or signed-in readers can open: the download
+    keeps the chapters before it."""
+
+
 class BaseExtractor(ABC):
     hosts: tuple[str, ...] = ()
     # Sites that publish their own EPUB: download it instead of chapters.

@@ -12,6 +12,8 @@ Convert supported web novels to EPUB while preserving chapter formatting.
 | RoliaScan | Follows the chapters |
 | Indra Translations | Follows publicly readable chapters |
 | Novels World | Follows the free chapters |
+| Novellunar | Follows the chapters in the app's built-in browser |
+| Thunderscans | Follows the free chapters of its novels |
 
 Indra Translations accepts novel and chapter links. Paragraphs retain their
 displayed order, and hidden filler is excluded. Premium or login-only chapters
@@ -20,7 +22,12 @@ stop the download with an access message.
 Novels World accepts novel and chapter links. The download stops after the
 last free chapter; Patreon-gated chapters aren't linked from the free ones.
 
-Scribble Hub and FanFiction.net ask every visitor to pass a human check
+Thunderscans accepts series (`/comics/…-novel/`) and chapter links for its
+novels; its comics are image-only and refused. The newest chapters cost coins,
+so the download keeps the free chapters and stops at the first locked one.
+Checking for new chapters later picks it up once it's free.
+
+Scribble Hub, FanFiction.net and Novellunar ask every visitor to pass a human check
 (Cloudflare), so plain requests are blocked. The Android, iOS and macOS apps
 load their pages in a hidden WebView instead. If a check doesn't pass on its
 own, the app shows it so you can complete it, then keeps downloading at a

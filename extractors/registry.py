@@ -6,15 +6,16 @@ from .novelsworld import NovelsWorldExtractor
 from .official import Ao3Extractor, StandardEbooksExtractor
 from .roliascan import RoliaScanExtractor
 from .royal_road import RoyalRoadExtractor
+from .thunderscans import ThunderscansExtractor
 
 EXTRACTORS: list[type[BaseExtractor]] = [RoyalRoadExtractor, RoliaScanExtractor, Ao3Extractor,
                                          StandardEbooksExtractor, IndraExtractor,
-                                         NovelsWorldExtractor]
+                                         NovelsWorldExtractor, ThunderscansExtractor]
 
 # These sites ask every visitor to pass a human check, which only the Moonleaf
 # app's built-in browser can show; a server can't download them.
 BROWSER_ONLY = {"scribblehub.com": "Scribble Hub", "fanfiction.net": "FanFiction.net",
-                "fictionpress.com": "FictionPress"}
+                "fictionpress.com": "FictionPress", "novellunar.com": "Novellunar"}
 
 
 def get_extractor(url: str, **kwargs) -> BaseExtractor:

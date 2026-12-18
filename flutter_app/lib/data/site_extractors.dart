@@ -106,11 +106,15 @@ SiteExtractor extractorFor(Uri url) {
       return const Ao3Extractor();
     case 'standardebooks.org':
       return const StandardEbooksExtractor();
+    case 'novellunar.com':
+      return const NovellunarExtractor();
+    case 'en-thunderscans.com':
+      return const ThunderscansExtractor();
     default:
       throw const ApiException(
         'This site is not supported yet. Try Royal Road, Scribble Hub, '
-        'FanFiction.net, AO3, Standard Ebooks, RoliaScan, Indra Translations '
-        'or Novels World.',
+        'FanFiction.net, AO3, Standard Ebooks, RoliaScan, Indra Translations, '
+        'Novels World, Novellunar or Thunderscans.',
       );
   }
 }
@@ -396,6 +400,319 @@ class NovelsWorldExtractor extends SiteExtractor {
       throw const ApiException('Novels World next link leaves this novel.');
     }
     return chapter;
+  }
+}
+
+/// Novellunar: web and light novels. Pages sit behind a human check, so they
+/// load through the in-app browser. Chapters are numbered in the address,
+/// and the reader shows "N/total" instead of a next link.
+class NovellunarExtractor extends SiteExtractor {
+  const NovellunarExtractor();
+  @override
+  String get name => 'Novellunar';
+  @override
+  bool get needsBrowser => true;
+
+  /// `/novel/<slug>/chapter/<n>`.
+  @override
+  bool isChapter(Uri url) {
+    final s = _segments(url);
+    return s.length == 4 &&
+        s[0] == 'novel' &&
+        s[2] == 'chapter' &&
+        int.tryParse(s[3]) != null;
+  }
+
+  @override
+  Uri? novelFromPath(Uri chapter) => isChapter(chapter)
+      ? _page(chapter, '/novel/${_segments(chapter)[1]}')
+      : null;
+
+  @override
+  Uri? novelFromChapter(String source, Uri chapter) => novelFromPath(chapter);
+
+  /// The page's own heading: every page also has "Novellunar" headings in
+  /// its navigation.
+  static Element? _heading(Document doc) => doc
+      .querySelectorAll('h1')
+      .where((h) => _text(h).isNotEmpty && _text(h) != 'Novellunar')
+      .firstOrNull;
+
+  @override
+  BookMetadata book(String source, Uri url) {
+    final doc = html.parse(source);
+    final data =
+        structuredData(doc).where((d) => d['@type'] == 'Product').firstOrNull ??
+        {};
+    final heading = _heading(doc);
+    final title = _text(heading).isNotEmpty
+        ? _text(heading)
+        : valueText(data['name'], 'name').trim();
+    final first = resolveLink(
+      url,
+      doc
+          .querySelectorAll('a[href*="/chapter/"]')
+          .where((a) => _text(a) == 'Start Reading' || _text(a) == 'Read Now')
+          .firstOrNull
+          ?.attributes['href'],
+    );
+    final parts = _segments(url);
+    if (title.isEmpty ||
+        first == null ||
+        !isChapter(first) ||
+        parts.length != 2 ||
+        parts[0] != 'novel' ||
+        parts[1] != _segments(first)[1]) {
+      throw const ApiException(
+        'Novellunar book title or first chapter link is missing.',
+      );
+    }
+    // "by <a href="/author/…">Name</a>" right under the title.
+    final byline = heading?.nextElementSibling;
+    final image = valueText(data['image'], 'url');
+    return BookMetadata(
+      title: title,
+      author: _text(byline?.querySelector('a[href*="/author/"]')),
+      firstChapter: first.toString(),
+      coverUrl: resolveLink(
+        url,
+        image.isNotEmpty
+            ? image
+            : doc
+                  .querySelector('meta[property="og:image"]')
+                  ?.attributes['content'],
+      )?.toString(),
+      description: valueText(data['description'], 'description').trim(),
+    );
+  }
+
+  @override
+  NovelChapter chapter(String source, Uri url, int number) {
+    final doc = html.parse(source);
+    // The text is a run of sentence spans; blank-line spans between them
+    // end paragraphs. Its container is the one holding the most spans.
+    Element? text;
+    var most = 0;
+    for (final article in doc.querySelectorAll('article')) {
+      for (final parent in {
+        for (final span in article.querySelectorAll('span')) span.parent!,
+      }) {
+        final count = parent.children
+            .where((c) => c.localName == 'span')
+            .length;
+        if (count > most) {
+          most = count;
+          text = parent;
+        }
+      }
+    }
+    if (text == null) {
+      throw const ApiException(
+        'No readable chapter text found. This chapter may be restricted or '
+        'image-only.',
+      );
+    }
+    final paragraphs = <String>[];
+    final current = StringBuffer();
+    void end() {
+      final p = current.toString().trim();
+      if (p.isNotEmpty) paragraphs.add('<p>$p</p>');
+      current.clear();
+    }
+
+    for (final node in text.nodes) {
+      if (node is Text) {
+        if (node.text.contains('\n\n')) end();
+        if (node.text.trim().isNotEmpty) {
+          current.write(
+            const HtmlEscape(HtmlEscapeMode.element).convert(node.text),
+          );
+        }
+      } else if (node is Element) {
+        if (!const {
+          'span',
+          'em',
+          'i',
+          'strong',
+          'b',
+          'u',
+          'br',
+        }.contains(node.localName)) {
+          continue; // Ads and embeds.
+        }
+        if (node.text.trim().isEmpty) {
+          if (node.text.contains('\n\n') || node.localName == 'br') {
+            end();
+          } else {
+            current.write(' ');
+          }
+          continue;
+        }
+        current.write(
+          node.localName == 'span' ? node.innerHtml : node.outerHtml,
+        );
+      }
+    }
+    end();
+    if (paragraphs.isEmpty) {
+      throw const ApiException('This chapter has no readable text.');
+    }
+    // "3/130": this chapter's place and the chapter count.
+    final counter = doc
+        .querySelectorAll('button')
+        .map((b) => RegExp(r'^(\d+)\s*/\s*(\d+)$').firstMatch(_text(b)))
+        .whereType<RegExpMatch>()
+        .firstOrNull;
+    if (counter == null) {
+      throw const ApiException(
+        'Novellunar chapter navigation is missing. Try again later.',
+      );
+    }
+    final parts = _segments(url);
+    final at = int.tryParse(parts.length == 4 ? parts[3] : '') ?? number;
+    final next = at < int.parse(counter[2]!)
+        ? _page(url, '/novel/${parts[1]}/chapter/${at + 1}')
+        : null;
+    final heading = _text(_heading(doc));
+    return NovelChapter(
+      heading.isEmpty ? 'Chapter $at' : heading,
+      paragraphs.join('\n'),
+      url,
+      next,
+    );
+  }
+}
+
+/// Thunderscans: scanlations, some of them novels (`… [Novel]`). The newest
+/// chapters cost coins; the download stops at the last free one.
+class ThunderscansExtractor extends SiteExtractor {
+  const ThunderscansExtractor();
+  @override
+  String get name => 'Thunderscans';
+
+  /// The series slug of a chapter slug, `<series>-chapter-<n>[-<part>]`.
+  static String? _series(String slug) =>
+      RegExp(r'^(.+)-chapter-\d+(?:-\d+)*$').firstMatch(slug)?[1];
+
+  @override
+  bool isChapter(Uri url) {
+    final s = _segments(url);
+    return s.length == 1 && _series(s[0]) != null;
+  }
+
+  static bool _isSeries(Uri url) {
+    final s = _segments(url);
+    return url.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '') ==
+            'en-thunderscans.com' &&
+        s.length == 2 &&
+        s[0] == 'comics';
+  }
+
+  @override
+  Uri? novelFromChapter(String source, Uri chapter) {
+    final doc = html.parse(source);
+    final linked = resolveLink(
+      chapter,
+      doc.querySelector('.novel-series-link a[href]')?.attributes['href'],
+    );
+    if (linked != null && _isSeries(linked)) return linked;
+    final series = _series(_segments(chapter).firstOrNull ?? '');
+    return series == null ? null : _page(chapter, '/comics/$series/');
+  }
+
+  /// A "<h1>Label</h1> <i>value</i>" detail on the series page.
+  static String _detail(Document doc, String label) => _text(
+    doc
+        .querySelectorAll('.imptdt')
+        .where((d) => _text(d.querySelector('h1')) == label)
+        .firstOrNull
+        ?.querySelector('i'),
+  );
+
+  @override
+  BookMetadata book(String source, Uri url) {
+    final doc = html.parse(source);
+    final type = _detail(doc, 'Type');
+    if (type.isNotEmpty && type.toLowerCase() != 'novel') {
+      throw ApiException(
+        'This Thunderscans series is a ${type.toLowerCase()}, not a novel. '
+        'Moonleaf downloads text only; look for the series marked [Novel].',
+      );
+    }
+    final title = _text(doc.querySelector('h1.entry-title'))
+        .replaceFirst(RegExp(r'\s*\[Novel\]$', caseSensitive: false), '');
+    // The list is newest first; locked chapters have no address.
+    final free = [
+      for (final li in doc.querySelectorAll('#chapterlist li[data-num]'))
+        if (resolveLink(url, li.querySelector('a[href]')?.attributes['href'])
+            case final link? when isChapter(link))
+          (
+            double.tryParse(li.attributes['data-num']!) ?? double.infinity,
+            link,
+          ),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (title.isEmpty || free.isEmpty) {
+      throw const ApiException(
+        'Thunderscans book title or a free first chapter is missing.',
+      );
+    }
+    final description = doc.querySelector(
+      '.entry-content[itemprop="description"]',
+    );
+    final paragraphs = description?.querySelectorAll('p') ?? <Element>[];
+    return BookMetadata(
+      title: title,
+      author: _detail(doc, 'Author'),
+      firstChapter: free.first.$2.toString(),
+      coverUrl: resolveLink(
+        url,
+        doc.querySelector('img.wp-post-image')?.attributes['src'],
+      )?.toString(),
+      description: paragraphs.isEmpty
+          ? _text(description)
+          : paragraphs.map(_text).join(' '),
+    );
+  }
+
+  @override
+  NovelChapter chapter(String source, Uri url, int number) {
+    final doc = html.parse(source);
+    if (doc.querySelector('.lock-title') != null) {
+      throw const LockedChapterException(
+        'The next Thunderscans chapter costs coins. Moonleaf downloads the '
+        'free chapters only.',
+      );
+    }
+    // The next chapter's address is in the reader script, not a link.
+    Uri? next;
+    for (final script in doc.querySelectorAll('script')) {
+      final run = RegExp(r'ts_reader\.run\((\{.*\})\)').firstMatch(script.text);
+      if (run == null) continue;
+      try {
+        final data = jsonDecode(run[1]!) as Map<String, dynamic>;
+        next = resolveLink(url, data['nextUrl'] as String?);
+      } on FormatException {
+        /* No next chapter then. */
+      }
+      break;
+    }
+    if (next != null && (!isChapter(next) || !sameNovel(url, next))) {
+      throw const ApiException('Thunderscans next link leaves this novel.');
+    }
+    final series = _text(doc.querySelector('.novel-series-link a'));
+    var title = _text(doc.querySelector('h1.entry-title'));
+    if (series.isNotEmpty && title.startsWith(series)) {
+      title = title.substring(series.length).trim();
+    }
+    final chapter = parseChapter(
+      doc,
+      url,
+      number,
+      '#readerarea',
+      null,
+      title: title,
+    );
+    return NovelChapter(chapter.title, chapter.content, url, next);
   }
 }
 
@@ -971,6 +1288,20 @@ bool sameNovel(Uri first, Uri next) {
       return work(a) != null && work(a) == work(b);
     case 'standardebooks.org':
       return a.length >= 3 && a.join('/') == b.join('/');
+    case 'novellunar.com':
+      return a.length == 4 &&
+          b.length == 4 &&
+          a[0] == 'novel' &&
+          b[0] == 'novel' &&
+          a[1] == b[1] &&
+          a[2] == 'chapter' &&
+          b[2] == 'chapter';
+    case 'en-thunderscans.com':
+      final series = ThunderscansExtractor._series;
+      return a.length == 1 &&
+          b.length == 1 &&
+          series(a[0]) != null &&
+          series(a[0]) == series(b[0]);
   }
   if (host(first) == 'roliascan.com') {
     return a.length >= 3 &&

@@ -364,7 +364,15 @@ class DownloadManager extends ChangeNotifier {
         );
       }
       // Positions are known unless chapters before a pasted link are missing.
-      final chapter = await fetch(current, positioned ? visited.length : null);
+      final NovelChapter chapter;
+      try {
+        chapter = await fetch(current, positioned ? visited.length : null);
+      } on LockedChapterException {
+        // Paid chapters: keep the free ones. The last one still points
+        // here, so checking for new chapters tries again once it's free.
+        if ((await kept.order()).isEmpty) rethrow;
+        break;
+      }
       await kept.add(chapter);
       next = chapter.next;
       await publisher.maybe(fetched);

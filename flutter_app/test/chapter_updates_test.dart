@@ -21,12 +21,18 @@ class FakeSite implements NovelService, ChapterSource {
   final failOnce = <int>{};
   final gone = <int>{};
 
+  /// Chapters from this one on cost coins.
+  int? lockedFrom;
+
   @override
   Future<NovelChapter> fetchChapter(Uri url, int number) async {
     final n = int.parse(url.pathSegments[4]);
     fetched.add(n);
     if (gone.contains(n)) {
       throw const ApiException('Not found', statusCode: 404);
+    }
+    if (lockedFrom != null && n >= lockedFrom!) {
+      throw const LockedChapterException('Costs coins');
     }
     if (failOnce.remove(n)) {
       throw const ApiException('Server error', statusCode: 500);
@@ -161,6 +167,29 @@ void main() {
     await run(novel.url);
     expect(site.fetched, [3]);
     expect(kept.last, hasLength(3));
+  });
+
+  test('a locked chapter ends the download until it is free', () async {
+    site
+      ..count = 4
+      ..lockedFrom = 3;
+    await run(novel.url);
+    expect(site.fetched, [1, 2, 3]);
+    expect(downloads.statusOf(novel.url)?.phase, isNot(DownloadPhase.failed));
+    expect(kept.last, ['Chapter 1: Part 1', 'Chapter 2: Part 2']);
+    // Checking again tries the locked chapter, and gets it once it's free.
+    site
+      ..lockedFrom = null
+      ..fetched.clear();
+    await run(novel.url);
+    expect(site.fetched, [3, 4]);
+    expect(kept.last, hasLength(4));
+  });
+
+  test('a locked first chapter fails the download', () async {
+    site.lockedFrom = 1;
+    await run(novel.url);
+    expect(downloads.statusOf(novel.url)?.phase, DownloadPhase.failed);
   });
 
   test('a deleted last chapter starts the book over', () async {
