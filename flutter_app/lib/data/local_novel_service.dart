@@ -286,7 +286,14 @@ class LocalNovelService implements NovelService, ChapterSource {
         }
         final source = await _fetch(current);
         if (_closed || job.cancelled) return;
-        final chapter = parser.chapter(source, current, chapters.length + 1);
+        final NovelChapter chapter;
+        try {
+          chapter = parser.chapter(source, current, chapters.length + 1);
+        } on LockedChapterException {
+          // Keep the free chapters before it.
+          if (chapters.isEmpty) rethrow;
+          break;
+        }
         chapters.add(chapter);
         job.chapters = chapters.length;
         job.title = cleanChapterTitle(chapter.title, title, chapters.length);

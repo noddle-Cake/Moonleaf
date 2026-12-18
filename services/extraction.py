@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from urllib.parse import urldefrag
 
-from extractors.base import ExtractionError
+from extractors.base import ExtractionError, LockedChapterError
 from extractors.registry import get_extractor
 from services.chapter_titles import clean_chapter_title
 from services.epub_builder import EpubBuilder
@@ -46,7 +46,12 @@ class ExtractionService:
             if next_url in visited:
                 raise ExtractionError(f"Chapter navigation loop at {next_url}")
             visited.add(next_url)
-            chapter = extractor.get_chapter(next_url, count)
+            try:
+                chapter = extractor.get_chapter(next_url, count)
+            except LockedChapterError:
+                if count == 1:
+                    raise
+                break  # Keep the free chapters before it.
             check_cancelled()
             name = clean_chapter_title(chapter.title, title, count)
             builder.add_chapter(name, chapter.html, count)

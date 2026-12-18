@@ -25,6 +25,8 @@ const _sources = [
     'https://indratranslations.com',
   ),
   ('Novels World', 'Translated web novels', 'https://novelsworld.org'),
+  ('Novellunar', 'Web and light novels', 'https://novellunar.com'),
+  ('Thunderscans', 'Translated Korean novels', 'https://en-thunderscans.com'),
 ];
 
 extension _SearchTab on _LibraryScreenState {
