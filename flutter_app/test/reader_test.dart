@@ -912,6 +912,46 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the menu\'s close button closes the book', (tester) async {
+      await open(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: novelTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ReaderScreen(
+                    bookId: 'test-book',
+                    document: EpubDocument.parse(sampleBook()),
+                    settings: ReaderSettings({
+                      'animation': 'none',
+                      'fullscreen': false,
+                    }),
+                  ),
+                ),
+              ),
+              child: const Text('Shelf'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Shelf'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close book'));
+      await tester.runAsync(
+        () => Future.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReaderScreen), findsNothing);
+      expect(find.text('Shelf'), findsOneWidget);
+    });
+
     testWidgets('Back closes the menu and read aloud before the book', (
       tester,
     ) async {

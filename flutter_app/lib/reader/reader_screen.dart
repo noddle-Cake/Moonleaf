@@ -2100,7 +2100,10 @@ class _ReaderScreenState extends State<ReaderScreen>
                     IconButton(
                       tooltip: 'Close book',
                       icon: const Icon(CupertinoIcons.xmark),
-                      onPressed: () => Navigator.maybePop(context),
+                      // pop, not maybePop: the PopScope blocks popping while
+                      // the menu is open, and this button only shows then,
+                      // so maybePop would only close the menu.
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
                     Expanded(
                       child: Column(
